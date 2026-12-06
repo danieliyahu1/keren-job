@@ -65,9 +65,10 @@ jobs:
           pipx install git+https://github.com/unclebob/crapper
           pipx install git+https://github.com/unclebob/dryer
           # tree-sitter-language-pack 2.x removed `download`/`get_parser`,
-          # which crapper and dryer import. Pin to the last 1.x.
-          pipx inject crapper 'tree-sitter-language-pack<2'
-          pipx inject dryer 'tree-sitter-language-pack<2'
+          # which crapper and dryer import. `pipx inject` refuses to change an
+          # already-installed package, so downgrade through runpip instead.
+          pipx runpip crapper install 'tree-sitter-language-pack<2'
+          pipx runpip dryer install 'tree-sitter-language-pack<2'
 
       # Run both tools on the PR's changed files. A tool failure must not kill
       # the review: the agent reads whatever output they produced.
