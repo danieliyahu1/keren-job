@@ -316,6 +316,82 @@ button:disabled {
     background: #4b5563;
 }
 
+.app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.app-header h1 {
+    margin-bottom: 0;
+    text-align: left;
+}
+
+.automations-button {
+    width: auto;
+    min-height: 40px;
+    padding: 8px 18px;
+    font-size: 0.9rem;
+    background: #1a1a2e;
+    border-radius: 999px;
+}
+
+.automations-button:hover {
+    background: #111120;
+}
+
+.automation-dialog {
+    border: none;
+    border-radius: 16px;
+    padding: 0;
+    width: min(480px, calc(100vw - 32px));
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+}
+
+.automation-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+}
+
+.automation-dialog form {
+    padding: 24px;
+}
+
+.automation-dialog h2 {
+    font-size: 1.1rem;
+    color: #111827;
+}
+
+.automation-hint {
+    font-size: 0.9rem;
+    color: #6b7280;
+}
+
+.automation-dialog textarea {
+    min-height: 80px;
+}
+
+.automation-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.automation-actions button {
+    width: auto;
+    min-height: 44px;
+    padding: 10px 18px;
+}
+
+.automation-cancel {
+    background: #6b7280;
+}
+
+.automation-cancel:hover {
+    background: #4b5563;
+}
+
 @media (min-width: 640px) {
     body {
         padding: 40px 32px 64px;

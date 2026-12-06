@@ -12,6 +12,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.MultiValueMap;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
@@ -71,6 +72,35 @@ class SearchController {
             model.addAttribute("message", failureMessage(e));
             return "fragments/error :: error";
         }
+    }
+
+    @PostMapping("/api/automation")
+    String automation(@Valid SearchRequest request, BindingResult result, HttpSession session, Model model) {
+        if (result.hasErrors()) {
+            model.addAttribute("message", result.getFieldError().getDefaultMessage());
+            return "fragments/error :: error";
+        }
+
+        String query = request.query();
+        log.info("Automation requested: queryLength={}", query.length());
+
+        try {
+            model.addAttribute("responseText", openCodeService.scheduleSearch(session, query));
+            return "fragments/response :: response";
+        } catch (UserMessageException e) {
+            model.addAttribute("message", e.getMessage());
+            return "fragments/error :: error";
+        } catch (Exception e) {
+            log.error("Automation failed", e);
+            model.addAttribute("message", failureMessage(e));
+            return "fragments/error :: error";
+        }
+    }
+
+    @GetMapping("/api/search/pending")
+    String pending(HttpSession session, Model model) {
+        model.addAttribute("results", openCodeService.drainPending(session));
+        return "fragments/pending :: pending";
     }
 
     private String render(Outcome outcome, Model model) {

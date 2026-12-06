@@ -9,7 +9,10 @@
 </head>
 <body>
     <main>
-        <h1>Keren Job</h1>
+        <header class="app-header">
+            <h1>Keren Job</h1>
+            <button type="button" id="automations-button" class="automations-button">Automations</button>
+        </header>
 
         <div id="conversation" class="conversation">
             <p id="empty-state" class="empty-state">Describe your next job. I'll find it.</p>
@@ -37,6 +40,27 @@
                       placeholder="Describe the job you want"></textarea>
             <button type="submit">Send</button>
         </form>
+
+        <div id="pending-poll"
+             hx-get="/api/search/pending"
+             hx-trigger="every 5s"
+             hx-target="#conversation"
+             hx-swap="beforeend"></div>
+
+        <dialog id="automation-dialog" class="automation-dialog">
+            <form id="automation-form"
+                  hx-post="/api/automation"
+                  hx-target="#conversation"
+                  hx-swap="beforeend">
+                <h2>Schedule a search</h2>
+                <p class="automation-hint">I'll run this search in 3 minutes and post the results here.</p>
+                <textarea name="query" rows="2" placeholder="What should I search for?"></textarea>
+                <div class="automation-actions">
+                    <button type="button" id="automation-cancel" class="automation-cancel">Cancel</button>
+                    <button type="submit" class="automation-submit">Schedule</button>
+                </div>
+            </form>
+        </dialog>
     </main>
 
     <script>
@@ -104,6 +128,47 @@
             button.disabled = false;
             button.textContent = "Send";
             scrollToLatest();
+        });
+
+        var automationButton = document.getElementById("automations-button");
+        var automationDialog = document.getElementById("automation-dialog");
+        var automationForm = document.getElementById("automation-form");
+        var automationCancel = document.getElementById("automation-cancel");
+        var automationTextarea = automationForm.querySelector("textarea");
+
+        automationButton.addEventListener("click", function () {
+            automationTextarea.value = "";
+            automationDialog.showModal();
+        });
+
+        automationCancel.addEventListener("click", function () {
+            automationDialog.close();
+        });
+
+        automationForm.addEventListener("submit", function (event) {
+            var text = automationTextarea.value.trim();
+            if (text === "") {
+                event.preventDefault();
+                return;
+            }
+            appendUserMessage(text);
+            automationTextarea.value = "";
+        });
+
+        document.body.addEventListener("htmx:afterRequest", function (event) {
+            if (event.detail.elt === automationForm) {
+                automationDialog.close();
+                scrollToLatest();
+            }
+        });
+
+        document.body.addEventListener("htmx:afterSwap", function (event) {
+            if (event.detail.elt && event.detail.elt.id === "pending-poll") {
+                var html = event.detail.xhr.responseText || "";
+                if (html.trim() !== "") {
+                    scrollToLatest();
+                }
+            }
         });
     </script>
 </body>

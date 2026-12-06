@@ -1,0 +1,7 @@
+<th:block th:fragment="pending" xmlns:th="http://www.thymeleaf.org">
+    <div class="turn turn-assistant" th:each="r : ${results}">
+        <div class="bubble">
+            <div class="response-body" th:text="${r}">Result</div>
+        </div>
+    </div>
+</th:block>
