@@ -54,13 +54,20 @@ class SearchControllerTest {
                         List.of(new Option("dev", "Developer")), true, false)));
     }
 
-    private void assertBlankQueryRejected(String path) throws Exception {
-        mockMvc.perform(post(path).session(session).param("query", ""))
-                .andExpect(status().isOk())
-                .andExpect(view().name("fragments/error :: error"))
-                .andExpect(model().attributeExists("message"));
-
+    private void assertBlankQueryRejected(String... paths) throws Exception {
+        for (String path : paths) {
+            mockMvc.perform(post(path).session(session).param("query", ""))
+                    .andExpect(status().isOk())
+                    .andExpect(view().name("fragments/error :: error"))
+                    .andExpect(model().attributeExists("message"));
+        }
         verifyNoInteractions(openCodeService);
+    }
+
+    @Test
+    @DisplayName("a blank query is rejected on both endpoints without touching the service")
+    void blankQueryRejected() throws Exception {
+        assertBlankQueryRejected("/api/search", "/api/automation");
     }
 
     @Nested
@@ -88,12 +95,6 @@ class SearchControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/question :: question"))
                     .andExpect(model().attribute("form", form));
-        }
-
-        @Test
-        @DisplayName("returns the error fragment when the query is blank")
-        void blankQueryReturnsErrorFragment() throws Exception {
-            assertBlankQueryRejected("/api/search");
         }
 
         @Test
@@ -247,12 +248,6 @@ class SearchControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/response :: response"))
                     .andExpect(model().attribute("responseText", "scheduled"));
-        }
-
-        @Test
-        @DisplayName("POST /api/automation rejects a blank query without touching the service")
-        void blankQueryReturnsErrorFragment() throws Exception {
-            assertBlankQueryRejected("/api/automation");
         }
 
         @Test
