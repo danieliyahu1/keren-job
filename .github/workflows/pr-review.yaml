@@ -37,6 +37,29 @@ jobs:
       - name: Fetch base branch
         run: git fetch --no-tags origin master
 
+      - name: Detect Java project
+        id: java
+        run: |
+          if [ -n "$(find . -name pom.xml -print -quit)" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Java coverage needs `mvn` + JaCoCo, so set these up only for Maven
+      # projects. Other languages keep the runner untouched.
+      - name: Set up Java
+        if: steps.java.outputs.present == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Install Maven
+        if: steps.java.outputs.present == 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
+
       - name: Install crapper and dryer
         run: |
           pipx install git+https://github.com/unclebob/crapper
