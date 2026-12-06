@@ -37,17 +37,6 @@ jobs:
       - name: Fetch base branch
         run: git fetch --no-tags origin master
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: maven
-
-      # crapper's Java coverage runs `mvn`, which setup-java does not provide.
-      - name: Install Maven
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
-
       - name: Install crapper and dryer
         run: |
           pipx install git+https://github.com/unclebob/crapper
@@ -74,9 +63,8 @@ jobs:
       - name: Prepare review prompt
         run: |
           cat > /tmp/prompt.md <<'EOF'
-          You are reviewing a pull request on a Java Spring Boot project.
-          Analyze the quality-tool results and comment on the PR. Never edit
-          files and never push.
+          You are reviewing a pull request. Analyze the quality-tool results
+          and comment on the PR. Never edit files and never push.
 
           # Quality gates
 
