@@ -112,12 +112,21 @@ jobs:
           1. Read the diff with `git diff origin/master...HEAD`.
           2. Read /tmp/crapper.out and /tmp/dryer.out.
           3. Review the changed code against the gates above.
-          4. Write a concise review comment in plain Markdown. Report only what
-             the diff and the tool output actually show; do not invent findings.
-             If a tool produced nothing or errored, say so in one line. End with
-             the three most important issues, or "No issues found."
+          4. Produce two outputs:
 
-          Output only the review comment body — no preamble, and no code fence
+             a. Full report: write EVERY finding to /tmp/full-report.md,
+                grouped by severity (High / Medium / Low). Include the file,
+                line, metric value, and one sentence of explanation per
+                finding. Be exhaustive; this is the debugging report.
+
+             b. PR comment: your reply is the comment, with up to 5 findings
+                from crapper and up to 5 from dryer, most important first.
+                Report only what the diff and the tool output actually show;
+                do not invent findings. If a tool produced nothing or errored,
+                say so in one line. If there are no findings, write
+                "No issues found."
+
+          Output only the PR comment body — no preamble, and no code fence
           around the whole comment.
           EOF
 
@@ -136,6 +145,13 @@ jobs:
             echo "agent produced no review; skipping comment" >&2
             exit 0
           fi
+
+      - name: Upload full report
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-review-full-report
+          path: /tmp/full-report.md
+          if-no-files-found: warn
 
       - name: Post review comment
         env:
