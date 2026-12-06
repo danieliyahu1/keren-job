@@ -1,0 +1,132 @@
+# PR quality-gate agent.
+#
+# On a PR to master: run crapper (CRAP / cyclomatic complexity) and dryer
+# (structural duplication) on the changed code, then have an OpenCode agent
+# analyze the results and write a review comment (CRAP < 10, dup < 0.8).
+#
+# Read-only: it never pushes code. It needs `contents: read` to check out the
+# PR and `pull-requests: write` to post the review comment. The agent's model
+# is opencode/big-pickle (OpenCode Zen), authenticated by the OPENCODE_API_KEY
+# repository secret.
+name: pr-review
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# One review per PR: a newer commit supersedes an in-flight review.
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out PR
+        uses: actions/checkout@v4
+        with:
+          # Full history so the three-dot diff against master is computable.
+          fetch-depth: 0
+
+      - name: Fetch base branch
+        run: git fetch --no-tags origin master
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # crapper's Java coverage runs `mvn`, which setup-java does not provide.
+      - name: Install Maven
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
+
+      - name: Install crapper and dryer
+        run: |
+          pipx install git+https://github.com/unclebob/crapper
+          pipx install git+https://github.com/unclebob/dryer
+
+      # Run both tools on the PR's changed files. A tool failure must not kill
+      # the review: the agent reads whatever output they produced.
+      - name: Run crapper and dryer
+        run: |
+          git diff --name-only origin/master...HEAD > /tmp/changed.txt
+          echo "--- changed files ---"
+          cat /tmp/changed.txt
+          crapper $(cat /tmp/changed.txt) > /tmp/crapper.out 2>&1 || true
+          dryer  $(cat /tmp/changed.txt) > /tmp/dryer.out  2>&1 || true
+          echo "--- crapper ---"
+          cat /tmp/crapper.out
+          echo "--- dryer ---"
+          cat /tmp/dryer.out
+
+      - name: Install OpenCode
+        run: npm install -g @opencode/cli@2
+
+      # System prompt: analyze the tool results and comment. No code changes.
+      - name: Prepare review prompt
+        run: |
+          cat > /tmp/prompt.md <<'EOF'
+          You are reviewing a pull request on a Java Spring Boot project.
+          Analyze the quality-tool results and comment on the PR. Never edit
+          files and never push.
+
+          # Quality gates
+
+          ## Crapper (CRAP)
+
+          * Every function must stay under CRAP 10.
+          * A function over CRAP 10 is a finding: suggest splitting it, testing
+            it, or both.
+          * Consider whether case statements are worth reducing.
+
+          ## Dryer (duplication)
+
+          * Duplicate blocks with similarity 0.8 or above are a finding and
+            should be eliminated.
+
+          # Review task
+
+          The quality tools were already run for you; do not re-run them:
+            - /tmp/crapper.out  CRAP / cyclomatic complexity
+            - /tmp/dryer.out    structural duplication
+
+          1. Read the diff with `git diff origin/master...HEAD`.
+          2. Read /tmp/crapper.out and /tmp/dryer.out.
+          3. Review the changed code against the gates above.
+          4. Write a concise review comment in plain Markdown. Report only what
+             the diff and the tool output actually show; do not invent findings.
+             If a tool produced nothing or errored, say so in one line. End with
+             the three most important issues, or "No issues found."
+
+          Output only the review comment body — no preamble, and no code fence
+          around the whole comment.
+          EOF
+
+      - name: Run review agent
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          opencode run --standalone --archived --auto \
+            --model opencode/big-pickle --agent build \
+            "$(cat /tmp/prompt.md)" > /tmp/review.md 2>/tmp/review.log || true
+          echo "--- review ---"
+          cat /tmp/review.md
+          if [ ! -s /tmp/review.md ]; then
+            echo "--- review.log ---"
+            cat /tmp/review.log
+            echo "agent produced no review; skipping comment" >&2
+            exit 0
+          fi
+
+      - name: Post review comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/review.md
