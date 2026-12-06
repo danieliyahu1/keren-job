@@ -76,6 +76,9 @@ public class OpenCodeAgentClient {
 
     public record Option(String value, String label) {}
 
+    /** A finished assistant message that carries visible text. */
+    public record AssistantText(String id, String text) {}
+
     /** Signals that the sidecar no longer knows the session, so the caller should recreate it. */
     public static class SessionNotFoundException extends RuntimeException {
         public SessionNotFoundException(String message) {
@@ -312,10 +315,67 @@ public class OpenCodeAgentClient {
         }
     }
 
+    /**
+     * Schedules a one-off automation that prompts {@code sessionId} with {@code prompt}
+     * after {@code delayMinutes}. OpenCode owns the timer and, when it fires, runs the
+     * prompt in that session.
+     */
+    public void createAutomation(String sessionId, String prompt, int delayMinutes) {
+        String body = buildJson(Map.of(
+                "sessionID", sessionId,
+                "name", "Scheduled search",
+                "trigger", Map.of("type", "at", "at", "in " + delayMinutes + " minutes"),
+                "action", Map.of("type", "prompt", "prompt", prompt == null ? "" : prompt)));
+        HttpRequest request = requestBuilder("/api/experimental/automation")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .timeout(java.time.Duration.ofSeconds(timeoutSeconds))
+                .build();
+
+        log.info("OpenCode POST /api/experimental/automation sessionId='{}' delayMinutes={}",
+                sessionId, delayMinutes);
+
+        HttpResponse<String> response = execute(request);
+        log.debug("OpenCode POST /api/experimental/automation → HTTP {}", response.statusCode());
+
+        if (response.statusCode() == 404) {
+            throw new SessionNotFoundException("OpenCode session '" + sessionId + "' no longer exists");
+        }
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            log.error("OpenCode automation creation failed HTTP {} body={}",
+                    response.statusCode(), response.body());
+            throw new RuntimeException(
+                    "OpenCode automation creation failed with HTTP " + response.statusCode()
+                            + ": " + response.body());
+        }
+    }
+
     /** Returns the id of the newest assistant message, or {@code null} when the session has none. */
     public String latestAssistantMessageId(String sessionId) {
         JsonNode message = latestAssistantMessage(sessionId);
         return message == null ? null : textOf(message, "id");
+    }
+
+    /**
+     * Returns the newest finished assistant message that carries visible text, or
+     * {@code null} when the session has none yet. Tool-call steps (for example a
+     * pending question) are skipped, mirroring the polling in {@link #await}.
+     */
+    public AssistantText newestAssistantText(String sessionId) {
+        JsonNode message = latestAssistantMessage(sessionId);
+        if (message == null) {
+            return null;
+        }
+        boolean finished = message.hasNonNull("finish")
+                || message.path("time").hasNonNull("completed");
+        if (!finished || isToolCallStep(message)) {
+            return null;
+        }
+        String text = textParts(message);
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        return new AssistantText(textOf(message, "id"), text);
     }
 
     private JsonNode latestAssistantMessage(String sessionId) {

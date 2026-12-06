@@ -1,6 +1,7 @@
 package com.akatsuki.keren_job.service;
 
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient;
+import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.AssistantText;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Form;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import org.junit.jupiter.api.BeforeEach;
@@ -94,7 +95,9 @@ class OpenCodeServiceTest {
 
         assertThat(outcome).isEqualTo(new Outcome.Answer("here are jobs"));
         verify(agent).reply("ses_1", "form_1", Map.of("role", "dev"));
-        verify(agent, times(1)).latestAssistantMessageId("ses_1");
+        // Once to read the baseline at search time, once per turn to record the
+        // last-delivered message id.
+        verify(agent, times(3)).latestAssistantMessageId("ses_1");
         verify(agent, times(2)).await("ses_1", "msg_0");
         assertThat(session.getAttribute(OpenCodeService.ATTR_BASELINE)).isEqualTo("msg_0");
         assertThat(OpenCodeService.pendingFormId(session)).isNull();
@@ -184,6 +187,90 @@ class OpenCodeServiceTest {
         verify(agent).deleteSession("ses_stale");
         verify(agent).prompt("ses_new", "find jobs");
         verify(agent, never()).prompt(eq("ses_stale"), any());
+    }
+
+    @Test
+    @DisplayName("scheduleSearch creates an automation and returns a confirmation")
+    void scheduleSearchCreatesAutomation() {
+        when(agent.createSession()).thenReturn("ses_1");
+
+        String confirmation = openCodeService.scheduleSearch(session, "backend jobs");
+
+        assertThat(confirmation).contains("3 minutes");
+        verify(agent).createAutomation("ses_1", "backend jobs", OpenCodeService.AUTOMATION_DELAY_MINUTES);
+        assertThat(session.getAttribute(OpenCodeService.ATTR_SESSION_ID)).isEqualTo("ses_1");
+    }
+
+    @Test
+    @DisplayName("scheduleSearch rejects a blank query")
+    void scheduleSearchRejectsBlankQuery() {
+        assertThatThrownBy(() -> openCodeService.scheduleSearch(session, "  "))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("must not be blank");
+
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("scheduleSearch rejects while another search is running")
+    void scheduleSearchRejectsWhenBusy() {
+        session.setAttribute(OpenCodeService.ATTR_BUSY, Boolean.TRUE);
+
+        assertThatThrownBy(() -> openCodeService.scheduleSearch(session, "backend jobs"))
+                .isInstanceOf(UserMessageException.class)
+                .hasMessage("A search is already running in another tab.");
+
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("drainPending is empty when the session has no OpenCode conversation")
+    void drainPendingEmptyWithoutSession() {
+        assertThat(openCodeService.drainPending(session)).isEmpty();
+
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("drainPending returns a new assistant answer and marks it delivered")
+    void drainPendingReturnsNewAnswer() {
+        session.setAttribute(OpenCodeService.ATTR_SESSION_ID, "ses_1");
+        when(agent.newestAssistantText("ses_1")).thenReturn(new AssistantText("msg_2", "fresh results"));
+
+        assertThat(openCodeService.drainPending(session)).containsExactly("fresh results");
+        assertThat(session.getAttribute(OpenCodeService.ATTR_LAST_DELIVERED)).isEqualTo("msg_2");
+    }
+
+    @Test
+    @DisplayName("drainPending skips an answer that was already delivered")
+    void drainPendingSkipsDeliveredAnswer() {
+        session.setAttribute(OpenCodeService.ATTR_SESSION_ID, "ses_1");
+        session.setAttribute(OpenCodeService.ATTR_LAST_DELIVERED, "msg_2");
+        when(agent.newestAssistantText("ses_1")).thenReturn(new AssistantText("msg_2", "fresh results"));
+
+        assertThat(openCodeService.drainPending(session)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("drainPending is empty while a search is running")
+    void drainPendingEmptyWhileBusy() {
+        session.setAttribute(OpenCodeService.ATTR_BUSY, Boolean.TRUE);
+        session.setAttribute(OpenCodeService.ATTR_SESSION_ID, "ses_1");
+
+        assertThat(openCodeService.drainPending(session)).isEmpty();
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("a synchronous answer is recorded as delivered")
+    void searchTracksLastDeliveredMessageId() {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0", "msg_1");
+        when(agent.await("ses_1", "msg_0")).thenReturn(new Outcome.Answer("some answer"));
+
+        openCodeService.search(session, "find jobs");
+
+        assertThat(session.getAttribute(OpenCodeService.ATTR_LAST_DELIVERED)).isEqualTo("msg_1");
     }
 
     private static Form form(String id) {

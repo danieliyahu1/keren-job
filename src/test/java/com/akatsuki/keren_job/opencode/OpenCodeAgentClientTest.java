@@ -1,5 +1,6 @@
 package com.akatsuki.keren_job.opencode;
 
+import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.AssistantText;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Form;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import com.sun.net.httpserver.HttpExchange;
@@ -30,6 +31,7 @@ class OpenCodeAgentClientTest {
     private final List<String> formReplyBodies = new CopyOnWriteArrayList<>();
     private final List<String> cancelledForms = new CopyOnWriteArrayList<>();
     private final List<String> authorizationHeaders = new CopyOnWriteArrayList<>();
+    private final List<String> automationBodies = new CopyOnWriteArrayList<>();
 
     private volatile String createdSessionId = "ses_test";
     private volatile int promptStatus = 200;
@@ -210,6 +212,49 @@ class OpenCodeAgentClientTest {
         assertThat(promptBodies).hasSize(2);
     }
 
+    @Test
+    @DisplayName("createAutomation posts a one-off 'at' prompt automation for the session")
+    void createAutomationPostsPayload() {
+        client.createAutomation("ses_test", "backend jobs", 3);
+
+        assertThat(automationBodies).hasSize(1);
+        String body = automationBodies.get(0);
+        assertThat(body)
+                .contains("\"sessionID\":\"ses_test\"")
+                .contains("\"name\":\"Scheduled search\"")
+                .contains("\"type\":\"at\"")
+                .contains("\"at\":\"in 3 minutes\"")
+                .contains("\"type\":\"prompt\"")
+                .contains("\"prompt\":\"backend jobs\"");
+    }
+
+    @Test
+    @DisplayName("newestAssistantText returns the finished text message")
+    void newestAssistantTextReturnsText() {
+        messagesAvailable = true;
+
+        AssistantText text = client.newestAssistantText("ses_test");
+
+        assertThat(text).isNotNull();
+        assertThat(text.id()).isEqualTo("msg_1");
+        assertThat(text.text()).isEqualTo("found jobs");
+    }
+
+    @Test
+    @DisplayName("newestAssistantText is null when there is no assistant message")
+    void newestAssistantTextNullWithoutMessages() {
+        assertThat(client.newestAssistantText("ses_test")).isNull();
+    }
+
+    @Test
+    @DisplayName("newestAssistantText skips a tool-call step")
+    void newestAssistantTextSkipsToolCallStep() {
+        toolMessageFirst = true;
+        messagesAvailable = true;
+
+        assertThat(client.newestAssistantText("ses_test")).isNull();
+    }
+
     private boolean isExpectedAuthorization(String header) {
         String expected = "Basic " + Base64.getEncoder()
                 .encodeToString("opencode:testpass".getBytes(StandardCharsets.UTF_8));
@@ -223,6 +268,11 @@ class OpenCodeAgentClientTest {
 
         if ("POST".equals(method) && path.equals("/api/session")) {
             send(exchange, 200, "{\"data\":{\"id\":\"" + createdSessionId + "\"}}");
+            return;
+        }
+        if ("POST".equals(method) && path.equals("/api/experimental/automation")) {
+            automationBodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            send(exchange, 200, "{\"data\":{\"id\":\"aut_1\",\"name\":\"Scheduled search\"}}");
             return;
         }
         if ("POST".equals(method) && path.endsWith("/prompt")) {

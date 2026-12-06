@@ -105,6 +105,19 @@ session, prompts it, polls until the newest assistant message is finished,
 turns any pending question into a form, and replies with the answers. Behavior
 instructions live in `agent/AGENTS.md`, not in the Java code.
 
+## Automations
+
+A job seeker can schedule a search to run a few minutes later instead of
+immediately. The **Automations** button opens a prompt; the app registers a
+one-off automation with the OpenCode server (`POST /api/experimental/automation`)
+that fires after a fixed 3-minute delay and runs the search in the same session.
+The browser polls `GET /api/search/pending` every few seconds and the result
+appears as a new message in the conversation.
+
+This relies on OpenCode's built-in automations, so the sidecar must run OpenCode
+2.4 or newer — the image installs `@opencode/cli@2`, so a rebuild picks it up.
+The fixed delay lives in `OpenCodeService.AUTOMATION_DELAY_MINUTES`.
+
 ## Project layout
 
 ```

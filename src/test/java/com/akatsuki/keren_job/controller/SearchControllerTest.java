@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -226,6 +227,55 @@ class SearchControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/error :: error"))
                     .andExpect(model().attribute("message", "There is no question to answer."));
+        }
+    }
+
+    @Nested
+    @DisplayName("Automations")
+    class Automation {
+
+        @Test
+        @DisplayName("POST /api/automation returns the response fragment with the confirmation")
+        void automationReturnsConfirmation() throws Exception {
+            when(openCodeService.scheduleSearch(any(), anyString())).thenReturn("scheduled");
+
+            mockMvc.perform(post("/api/automation").session(session).param("query", "backend jobs"))
+                    .andExpect(status().isOk())
+                    .andExpect(view().name("fragments/response :: response"))
+                    .andExpect(model().attribute("responseText", "scheduled"));
+        }
+
+        @Test
+        @DisplayName("POST /api/automation rejects a blank query without touching the service")
+        void blankQueryReturnsErrorFragment() throws Exception {
+            mockMvc.perform(post("/api/automation").session(session).param("query", ""))
+                    .andExpect(status().isOk())
+                    .andExpect(view().name("fragments/error :: error"))
+                    .andExpect(model().attributeExists("message"));
+
+            verifyNoInteractions(openCodeService);
+        }
+
+        @Test
+        @DisplayName("POST /api/automation delegates the schedule to the service")
+        void delegatesToService() throws Exception {
+            when(openCodeService.scheduleSearch(any(), anyString())).thenReturn("scheduled");
+
+            mockMvc.perform(post("/api/automation").session(session).param("query", "dev"))
+                    .andExpect(status().isOk());
+
+            verify(openCodeService).scheduleSearch(session, "dev");
+        }
+
+        @Test
+        @DisplayName("GET /api/search/pending returns the pending fragment with the drained results")
+        void pendingReturnsResults() throws Exception {
+            when(openCodeService.drainPending(any())).thenReturn(List.of("fresh results"));
+
+            mockMvc.perform(get("/api/search/pending").session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(view().name("fragments/pending :: pending"))
+                    .andExpect(model().attribute("results", List.of("fresh results")));
         }
     }
 }
