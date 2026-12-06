@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpSession;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -29,6 +30,10 @@ public class OpenCodeService {
     static final String ATTR_FORM_ID = "conv.pendingFormId";
     static final String ATTR_LAST_USED = "conv.lastUsed";
     static final String ATTR_BUSY = "conv.busy";
+    static final String ATTR_LAST_DELIVERED = "conv.lastDeliveredMessageId";
+
+    /** How many minutes a scheduled automation waits before running. */
+    static final int AUTOMATION_DELAY_MINUTES = 3;
 
     private static final long SESSION_TTL_MS = TimeUnit.MINUTES.toMillis(30);
 
@@ -99,6 +104,50 @@ public class OpenCodeService {
         }
     }
 
+    /**
+     * Schedules {@code query} as a one-off automation that runs in this browser's
+     * OpenCode session after {@link #AUTOMATION_DELAY_MINUTES} minutes. Returns the
+     * confirmation text to show the user.
+     */
+    public String scheduleSearch(HttpSession http, String query) {
+        if (query == null || query.isBlank()) {
+            throw new IllegalArgumentException("query must not be blank");
+        }
+        if (isBusy(http)) {
+            throw new UserMessageException(ALREADY_RUNNING);
+        }
+        String sessionId = ensureSession(http);
+        agent.createAutomation(sessionId, query, AUTOMATION_DELAY_MINUTES);
+        log.info("Scheduled automation sessionId='{}' in {} minutes", sessionId, AUTOMATION_DELAY_MINUTES);
+        return "Scheduled \u2713 \u2014 I'll run this search in " + AUTOMATION_DELAY_MINUTES
+                + " minutes and post the results here.";
+    }
+
+    /**
+     * Returns assistant answers that arrived outside a synchronous turn (for example
+     * a scheduled automation that just fired) and marks them as delivered.
+     */
+    public List<String> drainPending(HttpSession http) {
+        if (isBusy(http)) {
+            return List.of();
+        }
+        String sessionId = (String) http.getAttribute(ATTR_SESSION_ID);
+        if (sessionId == null) {
+            return List.of();
+        }
+        OpenCodeAgentClient.AssistantText newest = agent.newestAssistantText(sessionId);
+        if (newest == null) {
+            return List.of();
+        }
+        String lastDelivered = (String) http.getAttribute(ATTR_LAST_DELIVERED);
+        if (newest.id().equals(lastDelivered)) {
+            return List.of();
+        }
+        http.setAttribute(ATTR_LAST_DELIVERED, newest.id());
+        http.setAttribute(ATTR_LAST_USED, System.currentTimeMillis());
+        return List.of(newest.text());
+    }
+
     public static boolean isBusy(HttpSession http) {
         return Boolean.TRUE.equals(http.getAttribute(ATTR_BUSY));
     }
@@ -125,6 +174,7 @@ public class OpenCodeService {
                 http.setAttribute(ATTR_LAST_USED, System.currentTimeMillis());
                 http.setAttribute(ATTR_FORM_ID,
                         outcome instanceof Outcome.Question question ? question.form().id() : null);
+                http.setAttribute(ATTR_LAST_DELIVERED, agent.latestAssistantMessageId(sessionId));
 
                 log.info("OpenCode turn finished sessionId='{}' outcome={}",
                         sessionId, outcome.getClass().getSimpleName());
