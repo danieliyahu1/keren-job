@@ -54,6 +54,15 @@ class SearchControllerTest {
                         List.of(new Option("dev", "Developer")), true, false)));
     }
 
+    private void assertBlankQueryRejected(String path) throws Exception {
+        mockMvc.perform(post(path).session(session).param("query", ""))
+                .andExpect(status().isOk())
+                .andExpect(view().name("fragments/error :: error"))
+                .andExpect(model().attributeExists("message"));
+
+        verifyNoInteractions(openCodeService);
+    }
+
     @Nested
     @DisplayName("POST /api/search")
     class PostSearch {
@@ -84,12 +93,7 @@ class SearchControllerTest {
         @Test
         @DisplayName("returns the error fragment when the query is blank")
         void blankQueryReturnsErrorFragment() throws Exception {
-            mockMvc.perform(post("/api/search").session(session).param("query", ""))
-                    .andExpect(status().isOk())
-                    .andExpect(view().name("fragments/error :: error"))
-                    .andExpect(model().attributeExists("message"));
-
-            verifyNoInteractions(openCodeService);
+            assertBlankQueryRejected("/api/search");
         }
 
         @Test
@@ -248,12 +252,7 @@ class SearchControllerTest {
         @Test
         @DisplayName("POST /api/automation rejects a blank query without touching the service")
         void blankQueryReturnsErrorFragment() throws Exception {
-            mockMvc.perform(post("/api/automation").session(session).param("query", ""))
-                    .andExpect(status().isOk())
-                    .andExpect(view().name("fragments/error :: error"))
-                    .andExpect(model().attributeExists("message"));
-
-            verifyNoInteractions(openCodeService);
+            assertBlankQueryRejected("/api/automation");
         }
 
         @Test
