@@ -37,6 +37,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: refs/pull/${{ github.event.pull_request.number }}/head
+          # actions/checkout refuses to check out fork code in a
+          # pull_request_target workflow unless this is set. Accepted risk
+          # (see the trigger note at the top of this file).
+          allow-unsafe-pr-checkout: true
           # Full history so the three-dot diff against master is computable.
           fetch-depth: 0
 
