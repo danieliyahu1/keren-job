@@ -12,13 +12,21 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpSession;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -110,6 +118,59 @@ class OpenCodeServiceTest {
                 .hasMessage("A search is already running in another tab.");
 
         verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("concurrent searches on one session: exactly one runs, the rest are rejected")
+    void concurrentSearchesRunOnlyOnce() throws Exception {
+        int callers = 8;
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0");
+        when(agent.await("ses_1", "msg_0")).thenReturn(new Outcome.Answer("done"));
+
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            release.await(10, TimeUnit.SECONDS);
+            return null;
+        }).when(agent).prompt(eq("ses_1"), any());
+
+        AtomicInteger rejected = new AtomicInteger();
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(callers);
+        try {
+            List<Future<Outcome>> results = new ArrayList<>();
+            for (int i = 0; i < callers; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        return openCodeService.search(session, "find jobs");
+                    } catch (UserMessageException e) {
+                        rejected.incrementAndGet();
+                        return null;
+                    }
+                }));
+            }
+            start.countDown();
+
+            long deadline = System.currentTimeMillis() + 5000;
+            while (rejected.get() < callers - 1 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10);
+            }
+            release.countDown();
+
+            int completed = 0;
+            for (Future<Outcome> result : results) {
+                if (result.get(10, TimeUnit.SECONDS) != null) {
+                    completed++;
+                }
+            }
+            assertThat(completed).isEqualTo(1);
+            assertThat(rejected.get()).isEqualTo(callers - 1);
+            verify(agent, times(1)).prompt(eq("ses_1"), any());
+            assertThat(OpenCodeService.isBusy(session)).isFalse();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
