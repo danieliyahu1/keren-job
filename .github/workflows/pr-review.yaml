@@ -127,19 +127,30 @@ jobs:
           1. Read the diff with `git diff origin/master...HEAD`.
           2. Read /tmp/crapper.out and /tmp/dryer.out.
           3. Review the changed code against the gates above.
+
+             Scope rule — the most important rule. The tools analyze whole
+             files, so they also list functions this PR never touched. A
+             function is a valid finding ONLY if its signature or body
+             appears in the diff as added or modified lines. If a function
+             is unchanged by this PR, exclude it from the report and the
+             comment entirely, even if the tool scored it over the gate.
+             If unsure whether a function changed, check the diff again
+             before reporting it.
           4. Produce two outputs:
 
-             a. Full report: write EVERY finding to /tmp/full-report.md,
-                grouped by severity (High / Medium / Low). Include the file,
-                line, metric value, and one sentence of explanation per
-                finding. Be exhaustive; this is the debugging report.
+             a. Full report: write EVERY finding for code changed by this PR
+                (see the scope rule) to /tmp/full-report.md, grouped by
+                severity (High / Medium / Low). Include the file, line,
+                metric value, and one sentence of explanation per finding.
+                Be exhaustive; this is the debugging report.
 
              b. PR comment: your reply is the comment, with up to 5 findings
                 from crapper and up to 5 from dryer, most important first.
-                Report only what the diff and the tool output actually show;
-                do not invent findings. If a tool produced nothing or errored,
-                say so in one line. If there are no findings, write
-                "No issues found."
+                Report only findings for code this PR changed (scope rule),
+                and only what the diff and the tool output actually show; do
+                not invent findings. If a tool produced nothing or errored,
+                say so in one line. If there are no findings for the changed
+                code, write "No issues found."
 
           Output only the PR comment body — no preamble, and no code fence
           around the whole comment.
