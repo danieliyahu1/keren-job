@@ -1,9 +1,18 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "opencode/big-pickle",
-  "default_agent": "build",
-  "permissions": [
-    { "action": "*", "resource": "*", "effect": "allow" }
-  ],
+  "default_agent": "job-search",
+  "agents": {
+    "job-search": {
+      "description": "Finds jobs through the public HireMe API. Cannot run commands or change files.",
+      "mode": "primary",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" },
+        { "action": "skill", "resource": "hiremetech-jobs", "effect": "allow" },
+        { "action": "question", "resource": "*", "effect": "allow" },
+        { "action": "webfetch", "resource": "https://hiremetech.com/*", "effect": "allow" }
+      ]
+    }
+  },
   "compaction": { "auto": true }
 }
