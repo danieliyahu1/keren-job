@@ -11,7 +11,10 @@
 name: pr-review
 
 on:
-  pull_request:
+  # pull_request_target: runs on every PR (including forks) with the base
+  # repo's secrets and no approval gate. Accepted risk: the review agent runs
+  # against fork-controlled code while holding OPENCODE_API_KEY.
+  pull_request_target:
     branches: [master]
 
 permissions:
@@ -28,9 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # pull_request_target checks out the base branch by default, so point it
+      # at the PR head explicitly.
       - name: Check out PR
         uses: actions/checkout@v4
         with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
           # Full history so the three-dot diff against master is computable.
           fetch-depth: 0
 
