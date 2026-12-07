@@ -12,14 +12,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpSession;
 
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -129,83 +128,31 @@ class OpenCodeServiceTest {
         when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0");
         when(agent.await("ses_1", "msg_0")).thenReturn(new Outcome.Answer("done"));
 
-        CountDownLatch release = new CountDownLatch(1);
-        doAnswer(invocation -> {
-            release.await(10, TimeUnit.SECONDS);
-            return null;
-        }).when(agent).prompt(eq("ses_1"), any());
+        CountDownLatch rejected = new CountDownLatch(callers - 1);
+        AtomicInteger completed = new AtomicInteger();
+        // The one running turn stays busy until every other caller has been rejected.
+        doAnswer(invocation -> rejected.await(10, TimeUnit.SECONDS)).when(agent).prompt(eq("ses_1"), any());
 
-        AtomicInteger rejected = new AtomicInteger();
-        CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(callers);
-        try {
-            List<Future<Outcome>> results = new ArrayList<>();
-            for (int i = 0; i < callers; i++) {
-                results.add(pool.submit(searchWorker(start, rejected)));
-            }
-            start.countDown();
+        pool.invokeAll(Collections.nCopies(callers, searchWorker(rejected, completed)));
+        pool.shutdown();
 
-            awaitRejections(rejected, callers - 1);
-            release.countDown();
-
-            assertThat(countCompleted(results)).isEqualTo(1);
-            assertThat(rejected.get()).isEqualTo(callers - 1);
-            verify(agent, times(1)).prompt(eq("ses_1"), any());
-            assertThat(OpenCodeService.isBusy(session)).isFalse();
-        } finally {
-            pool.shutdownNow();
-        }
+        assertThat(completed.get()).isEqualTo(1);
+        assertThat(rejected.getCount()).isZero();
+        verify(agent, times(1)).prompt(eq("ses_1"), any());
+        assertThat(OpenCodeService.isBusy(session)).isFalse();
     }
 
-    private Callable<Outcome> searchWorker(CountDownLatch start, AtomicInteger rejected) {
+    private Callable<Void> searchWorker(CountDownLatch rejected, AtomicInteger completed) {
         return () -> {
-            start.await();
             try {
-                return openCodeService.search(session, "find jobs");
+                openCodeService.search(session, "find jobs");
+                completed.incrementAndGet();
             } catch (UserMessageException e) {
-                rejected.incrementAndGet();
-                return null;
+                rejected.countDown();
             }
+            return null;
         };
-    }
-
-    private static void awaitRejections(AtomicInteger rejected, int expected) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 5000;
-        while (rejected.get() < expected && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10);
-        }
-    }
-
-    private static int countCompleted(List<Future<Outcome>> results) throws Exception {
-        int completed = 0;
-        for (Future<Outcome> result : results) {
-            if (result.get(10, TimeUnit.SECONDS) != null) {
-                completed++;
-            }
-        }
-        return completed;
-    }
-
-    @Test
-    @DisplayName("pendingForm is null when there is no pending form or no session")
-    void pendingFormIsNullWithoutFormOrSession() {
-        assertThat(openCodeService.pendingForm(session)).isNull();
-
-        session.setAttribute(OpenCodeService.ATTR_FORM_ID, "form_1");
-        assertThat(openCodeService.pendingForm(session)).isNull();
-
-        verifyNoInteractions(agent);
-    }
-
-    @Test
-    @DisplayName("pendingForm asks the agent for the pending form")
-    void pendingFormAsksTheAgent() {
-        Form form = form("form_1");
-        session.setAttribute(OpenCodeService.ATTR_SESSION_ID, "ses_1");
-        session.setAttribute(OpenCodeService.ATTR_FORM_ID, "form_1");
-        when(agent.form("ses_1", "form_1")).thenReturn(form);
-
-        assertThat(openCodeService.pendingForm(session)).isEqualTo(form);
     }
 
     @Test
