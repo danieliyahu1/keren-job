@@ -15,6 +15,7 @@ import org.springframework.mock.web.MockHttpSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -140,37 +141,71 @@ class OpenCodeServiceTest {
         try {
             List<Future<Outcome>> results = new ArrayList<>();
             for (int i = 0; i < callers; i++) {
-                results.add(pool.submit(() -> {
-                    start.await();
-                    try {
-                        return openCodeService.search(session, "find jobs");
-                    } catch (UserMessageException e) {
-                        rejected.incrementAndGet();
-                        return null;
-                    }
-                }));
+                results.add(pool.submit(searchWorker(start, rejected)));
             }
             start.countDown();
 
-            long deadline = System.currentTimeMillis() + 5000;
-            while (rejected.get() < callers - 1 && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10);
-            }
+            awaitRejections(rejected, callers - 1);
             release.countDown();
 
-            int completed = 0;
-            for (Future<Outcome> result : results) {
-                if (result.get(10, TimeUnit.SECONDS) != null) {
-                    completed++;
-                }
-            }
-            assertThat(completed).isEqualTo(1);
+            assertThat(countCompleted(results)).isEqualTo(1);
             assertThat(rejected.get()).isEqualTo(callers - 1);
             verify(agent, times(1)).prompt(eq("ses_1"), any());
             assertThat(OpenCodeService.isBusy(session)).isFalse();
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private Callable<Outcome> searchWorker(CountDownLatch start, AtomicInteger rejected) {
+        return () -> {
+            start.await();
+            try {
+                return openCodeService.search(session, "find jobs");
+            } catch (UserMessageException e) {
+                rejected.incrementAndGet();
+                return null;
+            }
+        };
+    }
+
+    private static void awaitRejections(AtomicInteger rejected, int expected) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (rejected.get() < expected && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+    }
+
+    private static int countCompleted(List<Future<Outcome>> results) throws Exception {
+        int completed = 0;
+        for (Future<Outcome> result : results) {
+            if (result.get(10, TimeUnit.SECONDS) != null) {
+                completed++;
+            }
+        }
+        return completed;
+    }
+
+    @Test
+    @DisplayName("pendingForm is null when there is no pending form or no session")
+    void pendingFormIsNullWithoutFormOrSession() {
+        assertThat(openCodeService.pendingForm(session)).isNull();
+
+        session.setAttribute(OpenCodeService.ATTR_FORM_ID, "form_1");
+        assertThat(openCodeService.pendingForm(session)).isNull();
+
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("pendingForm asks the agent for the pending form")
+    void pendingFormAsksTheAgent() {
+        Form form = form("form_1");
+        session.setAttribute(OpenCodeService.ATTR_SESSION_ID, "ses_1");
+        session.setAttribute(OpenCodeService.ATTR_FORM_ID, "form_1");
+        when(agent.form("ses_1", "form_1")).thenReturn(form);
+
+        assertThat(openCodeService.pendingForm(session)).isEqualTo(form);
     }
 
     @Test
