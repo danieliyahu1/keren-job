@@ -1,8 +1,9 @@
 # PR quality-gate agent.
 #
 # On a PR to master: run crapper (CRAP / cyclomatic complexity) and dryer
-# (structural duplication) on the changed code, then have an OpenCode agent
-# analyze the results and write a review comment (CRAP < 10, dup < 0.8).
+# (structural duplication) on the changed code, plus SpotBugs on the compiled
+# classes, then have an OpenCode agent analyze the results and write a review
+# comment (CRAP < 10, dup < 0.8).
 #
 # Read-only: it never pushes code. It needs `contents: read` to check out the
 # PR and `pull-requests: write` to post the review comment. The agent's model
@@ -70,6 +71,25 @@ jobs:
         if: steps.java.outputs.present == 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
 
+      # SpotBugs needs bytecode, so this is the only step that builds Java.
+      # Advisory like the other tools: a compile or analysis failure must not
+      # kill the review, the agent just sees an empty report. The plugin version
+      # is pinned because it is not declared in the project's pom.
+      - name: Run SpotBugs
+        if: steps.java.outputs.present == 'true'
+        run: |
+          rm -f target/spotbugsXml.xml
+          mvn -B -DskipTests compile \
+            com.github.spotbugs:spotbugs-maven-plugin:4.8.6.6:spotbugs \
+            > /tmp/spotbugs.log 2>&1 || true
+          if [ -f target/spotbugsXml.xml ]; then
+            python3 scripts/spotbugs-summary.py target/spotbugsXml.xml > /tmp/spotbugs.out || true
+          else
+            echo "SpotBugs produced no report (see /tmp/spotbugs.log)." > /tmp/spotbugs.out
+          fi
+          echo "--- spotbugs ---"
+          cat /tmp/spotbugs.out
+
       - name: Install crapper and dryer
         run: |
           pipx install git+https://github.com/unclebob/crapper
@@ -118,14 +138,26 @@ jobs:
           * Duplicate blocks with similarity 0.8 or above are a finding and
             should be eliminated.
 
+          ## SpotBugs
+
+          * High severity is a bug and must be reported.
+          * Medium severity is worth mentioning; ignore Low unless it is
+            clearly wrong.
+          * SpotBugs analyzes whole classes, so use the diff to decide whether
+            a finding is in code this PR changed.
+
           # Review task
 
           The quality tools were already run for you; do not re-run them:
-            - /tmp/crapper.out  CRAP / cyclomatic complexity
-            - /tmp/dryer.out    structural duplication
+            - /tmp/crapper.out      CRAP / cyclomatic complexity
+            - /tmp/dryer.out        structural duplication
+            - /tmp/spotbugs.out     SpotBugs static analysis (High/Medium/Low)
+
+          Read those files yourself; do not ask for their contents. The raw
+          SpotBugs XML is at target/spotbugsXml.xml if a finding needs detail.
 
           1. Read the diff with `git diff origin/master...HEAD`.
-          2. Read /tmp/crapper.out and /tmp/dryer.out.
+          2. Read /tmp/crapper.out, /tmp/dryer.out and /tmp/spotbugs.out.
           3. You are reviewing the PR only: report findings only for code
              this PR changed, and ignore pre-existing code even if it sits
              in a touched file.
@@ -136,8 +168,9 @@ jobs:
                 Low). Include the file, line, metric value, and one sentence
                 each.
 
-             b. PR comment: your reply, with up to 5 findings from crapper
-                and up to 5 from dryer, most important first. Report only
+             b. PR comment: your reply, with up to 5 findings from crapper,
+                up to 5 from dryer and up to 5 from SpotBugs, most important
+                first. Report only
                 what the diff and the tool output show; do not invent
                 findings. If there are no findings, write "No issues found."
 
