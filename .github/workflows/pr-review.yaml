@@ -168,9 +168,8 @@ jobs:
                 Low). Include the file, line, metric value, and one sentence
                 each.
 
-             b. PR comment: your reply, with up to 5 findings from crapper,
-                up to 5 from dryer and up to 5 from SpotBugs, most important
-                first. Report only
+             b. PR comment: your reply, with up to 5 findings from each
+                tool, most important first. Report only
                 what the diff and the tool output show; do not invent
                 findings. If there are no findings, write "No issues found."
 
