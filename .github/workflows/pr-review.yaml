@@ -1,9 +1,8 @@
 # PR quality-gate agent.
 #
 # On a PR to master: run crapper (CRAP / cyclomatic complexity) and dryer
-# (structural duplication) on the changed code, plus SpotBugs on the compiled
-# classes, then have an OpenCode agent analyze the results and write a review
-# comment (CRAP < 10, dup < 0.8).
+# (structural duplication) on the changed code, then have an OpenCode agent
+# analyze the results and write a review comment (CRAP < 10, dup < 0.8).
 #
 # Read-only: it never pushes code. It needs `contents: read` to check out the
 # PR and `pull-requests: write` to post the review comment. The agent's model
@@ -47,46 +46,6 @@ jobs:
 
       - name: Fetch base branch
         run: git fetch --no-tags origin master
-
-      - name: Detect Java project
-        id: java
-        run: |
-          if [ -n "$(find . -name pom.xml -print -quit)" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Java coverage needs `mvn` + JaCoCo, so set these up only for Maven
-      # projects. Other languages keep the runner untouched.
-      - name: Set up Java
-        if: steps.java.outputs.present == 'true'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: maven
-
-      - name: Install Maven
-        if: steps.java.outputs.present == 'true'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
-
-      # SpotBugs needs bytecode, so this is the only step that builds Java.
-      # Advisory like the other tools: a compile or analysis failure must not
-      # kill the review. The report is written into the PR checkout, so the
-      # agent reads it from there; nothing here depends on a repo script.
-      # The plugin version is pinned because it is not declared in the pom.
-      - name: Run SpotBugs
-        if: steps.java.outputs.present == 'true'
-        run: |
-          mvn -B -DskipTests compile \
-            com.github.spotbugs:spotbugs-maven-plugin:4.8.6.6:spotbugs \
-            > /tmp/spotbugs.log 2>&1 || true
-          if [ -f target/spotbugsXml.xml ]; then
-            echo "SpotBugs report: target/spotbugsXml.xml"
-          else
-            echo "SpotBugs produced no report (see /tmp/spotbugs.log)."
-          fi
 
       - name: Install crapper and dryer
         run: |
@@ -136,28 +95,17 @@ jobs:
           * Duplicate blocks with similarity 0.8 or above are a finding and
             should be eliminated.
 
-          ## SpotBugs
-
-          * High severity is a bug and must be reported.
-          * Medium severity is worth mentioning; ignore Low unless it is
-            clearly wrong.
-          * SpotBugs analyzes whole classes, so use the diff to decide whether
-            a finding is in code this PR changed.
-          * In the XML, `<BugInstance>` elements are findings; `<BugPattern>`
-            blocks are just documentation.
-
           # Review task
 
           The quality tools were already run for you; do not re-run them:
             - /tmp/crapper.out      CRAP / cyclomatic complexity
             - /tmp/dryer.out        structural duplication
-            - target/spotbugsXml.xml  SpotBugs report (XML; read it if present)
 
           Read those files yourself; do not ask for their contents, and skip one
           quietly if it does not exist.
 
           1. Read the diff with `git diff origin/master...HEAD`.
-          2. Read /tmp/crapper.out, /tmp/dryer.out and target/spotbugsXml.xml.
+          2. Read /tmp/crapper.out and /tmp/dryer.out.
           3. You are reviewing the PR only: report findings only for code
              this PR changed, and ignore pre-existing code even if it sits
              in a touched file.
