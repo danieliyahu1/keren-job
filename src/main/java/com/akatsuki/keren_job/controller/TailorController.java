@@ -26,7 +26,7 @@ class TailorController {
     }
 
     @PostMapping("/api/tailor")
-    String tailor(@RequestParam("cvFile") MultipartFile cvFile,
+    String tailor(@RequestParam(value = "cvFile", required = false) MultipartFile cvFile,
                   @RequestParam(value = "job", required = false) String job,
                   Model model) {
         try {
