@@ -10,6 +10,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -18,6 +21,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -66,42 +71,11 @@ class TailorControllerTest {
                 .andExpect(view().name("fragments/response :: response"));
     }
 
-    @Test
-    @DisplayName("rejects a file that is not a PDF")
-    void rejectsAFileThatIsNotAPdf() throws Exception {
-        assertRejected("Please upload a PDF file.",
-                new MockMultipartFile("cvFile", "cv.docx",
-                        "application/msword", "not a pdf".getBytes()));
-    }
-
-    @Test
-    @DisplayName("rejects a request without a file")
-    void rejectsAMissingFile() throws Exception {
-        assertRejected("Choose a PDF file to upload.");
-    }
-
-    @Test
-    @DisplayName("rejects an empty file")
-    void rejectsAnEmptyFile() throws Exception {
-        assertRejected("Choose a PDF file to upload.",
-                new MockMultipartFile("cvFile", "cv.pdf",
-                        "application/pdf", new byte[0]));
-    }
-
-    @Test
-    @DisplayName("rejects bytes that claim to be a PDF but cannot be parsed")
-    void rejectsAMalformedPdf() throws Exception {
-        assertRejected("This PDF could not be read. Try another file.",
-                new MockMultipartFile("cvFile", "cv.pdf",
-                        "application/pdf", "not a real pdf".getBytes()));
-    }
-
-    @Test
-    @DisplayName("rejects a PDF that has no text layer, such as a scan")
-    void rejectsAPdfWithoutText() throws Exception {
-        assertRejected("This PDF has no text. Upload a text-based PDF.",
-                new MockMultipartFile("cvFile", "cv.pdf",
-                        "application/pdf", pdfWithoutText()));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidUploads")
+    @DisplayName("rejects an invalid upload with a user-facing message")
+    void rejectsInvalidUploads(String caseName, String message, MockMultipartFile file) throws Exception {
+        assertRejected(message, file == null ? new MockMultipartFile[0] : new MockMultipartFile[]{file});
     }
 
     @Test
@@ -112,6 +86,23 @@ class TailorControllerTest {
 
         assertErrorResponse("OpenCode prompt returned HTTP 502\n\nPlease reach Daniel.",
                 pdf("cv.pdf", "Java developer"));
+    }
+
+    static Stream<Arguments> invalidUploads() {
+        return Stream.of(
+                Arguments.of("not a PDF", "Please upload a PDF file.",
+                        new MockMultipartFile("cvFile", "cv.docx",
+                                "application/msword", "not a pdf".getBytes())),
+                Arguments.of("missing file", "Choose a PDF file to upload.", null),
+                Arguments.of("empty file", "Choose a PDF file to upload.",
+                        new MockMultipartFile("cvFile", "cv.pdf",
+                                "application/pdf", new byte[0])),
+                Arguments.of("malformed PDF", "This PDF could not be read. Try another file.",
+                        new MockMultipartFile("cvFile", "cv.pdf",
+                                "application/pdf", "not a real pdf".getBytes())),
+                Arguments.of("scanned PDF", "This PDF has no text. Upload a text-based PDF.",
+                        new MockMultipartFile("cvFile", "cv.pdf",
+                                "application/pdf", pdfWithoutText())));
     }
 
     private void assertRejected(String message, MockMultipartFile... files) throws Exception {
@@ -146,12 +137,14 @@ class TailorControllerTest {
         }
     }
 
-    private static byte[] pdfWithoutText() throws IOException {
+    private static byte[] pdfWithoutText() {
         try (PDDocument document = new PDDocument()) {
             document.addPage(new PDPage());
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             document.save(out);
             return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
