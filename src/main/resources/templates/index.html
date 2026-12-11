@@ -3,16 +3,47 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
     <title>Keren Job</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 <body>
-    <main>
-        <h1>Keren Job</h1>
+    <header class="app-header">
+        <div class="app-header-inner">
+            <span class="brand-mark" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="7" width="20" height="14" rx="2"></rect>
+                    <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+            </span>
+            <h1 class="brand-name">Keren Job</h1>
+        </div>
+    </header>
 
+    <main>
         <div id="conversation" class="conversation">
-            <p id="empty-state" class="empty-state">Describe your next job. I'll find it.</p>
+            <div id="empty-state" class="empty-state">
+                <span class="empty-icon" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="7" width="20" height="14" rx="2"></rect>
+                        <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                </span>
+                <h2 class="empty-title">Find your next job</h2>
+                <p class="empty-text">Describe the role you want and I'll search for matches.</p>
+                <div class="chips">
+                    <button type="button" class="chip"
+                            data-query="Remote backend engineer, 5+ years of experience">Backend, remote</button>
+                    <button type="button" class="chip"
+                            data-query="Frontend developer roles in Tel Aviv">Frontend in Tel Aviv</button>
+                    <button type="button" class="chip"
+                            data-query="Junior product manager roles">Junior product</button>
+                </div>
+            </div>
         </div>
 
         <div id="loading" class="htmx-indicator">
@@ -32,8 +63,9 @@
               hx-swap="beforeend"
               hx-indicator="#loading">
             <textarea name="query"
-                      rows="2"
+                      rows="1"
                       autofocus
+                      enterkeyhint="send"
                       placeholder="Describe the job you want"></textarea>
             <button type="submit">Send</button>
         </form>
@@ -75,6 +107,18 @@
                 emptyState.hidden = true;
             }
         }
+
+        // Suggestion chips hand the same query the user would have typed.
+        document.querySelectorAll(".chip").forEach(function (chip) {
+            chip.addEventListener("click", function () {
+                if (button.disabled) {
+                    return;
+                }
+                textarea.value = chip.dataset.query || chip.textContent.trim();
+                validationMessage.hidden = true;
+                form.requestSubmit();
+            });
+        });
 
         form.addEventListener("submit", function (event) {
             if (textarea.value.trim() === "") {
