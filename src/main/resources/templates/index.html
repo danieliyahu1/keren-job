@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Keren Job</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
@@ -48,7 +48,19 @@
         var emptyState = document.getElementById("empty-state");
 
         function scrollToLatest() {
-            window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+            conversation.scrollTo({ top: conversation.scrollHeight, behavior: "smooth" });
+        }
+
+        // iOS shrinks the visual viewport instead of the layout viewport when the
+        // keyboard opens. Match the shell height to it so the composer stays above
+        // the keyboard instead of being covered by it.
+        if (window.visualViewport) {
+            var syncViewportHeight = function () {
+                document.documentElement.style.setProperty(
+                    "--app-height", window.visualViewport.height + "px");
+            };
+            window.visualViewport.addEventListener("resize", syncViewportHeight);
+            syncViewportHeight();
         }
 
         function appendUserMessage(text) {
