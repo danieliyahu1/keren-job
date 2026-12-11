@@ -2,6 +2,8 @@
 
 [![build-and-push](https://github.com/danieliyahu1/keren-job/actions/workflows/build-and-push.yaml/badge.svg)](https://github.com/danieliyahu1/keren-job/actions/workflows/build-and-push.yaml)
 
+**Live:** https://kerenjob.danieliyahu.com
+
 Describe a job in plain language; an agent searches HireMe and returns matches.
 
 One pod, two containers: a Spring Boot UI/API and a headless OpenCode agent
