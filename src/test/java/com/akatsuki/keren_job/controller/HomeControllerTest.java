@@ -87,6 +87,18 @@ class HomeControllerTest {
     }
 
     @Test
+    @DisplayName("GET / renders the CV tailor form as a multipart upload")
+    void getIndexRendersCvTailorForm() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(content().string(containsString("hx-post=\"/api/tailor\"")))
+                .andExpect(content().string(containsString("hx-encoding=\"multipart/form-data\"")))
+                .andExpect(content().string(containsString("name=\"cvFile\"")))
+                .andExpect(content().string(containsString("accept=\"application/pdf,.pdf\"")))
+                .andExpect(content().string(containsString("name=\"job\"")))
+                .andExpect(content().string(containsString("id=\"tailoring\"")));
+    }
+
+    @Test
     @DisplayName("GET / renders client-side validation and request-state scripts")
     void rendersInlineScripts() throws Exception {
         mockMvc.perform(get("/"))
