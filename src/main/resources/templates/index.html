@@ -52,9 +52,31 @@
             </div>
         </div>
 
+        <div id="tailoring" class="htmx-indicator">
+            <div class="turn turn-assistant">
+                <div class="bubble typing">Tailoring your CV&hellip;</div>
+            </div>
+        </div>
+
         <div id="validation-message" hidden>
             <p>Please describe the job you are looking for.</p>
         </div>
+
+        <details class="tailor">
+            <summary>Tailor my CV for a job</summary>
+            <form hx-post="/api/tailor"
+                  hx-encoding="multipart/form-data"
+                  hx-target="#conversation"
+                  hx-swap="beforeend"
+                  hx-indicator="#tailoring">
+                <label class="tailor-file">
+                    <span>CV (PDF)</span>
+                    <input type="file" name="cvFile" accept="application/pdf,.pdf" required>
+                </label>
+                <textarea name="job" rows="4" placeholder="Paste the job description" required></textarea>
+                <button type="submit">Tailor</button>
+            </form>
+        </details>
 
         <form id="composer"
               class="composer"
@@ -132,6 +154,16 @@
                 .forEach(function (card) { card.classList.add("answered"); });
             scrollToLatest();
         });
+
+        var tailorForm = document.querySelector(".tailor form");
+        if (tailorForm) {
+            tailorForm.addEventListener("submit", function () {
+                if (emptyState) {
+                    emptyState.hidden = true;
+                }
+                scrollToLatest();
+            });
+        }
 
         textarea.addEventListener("input", function () {
             validationMessage.hidden = true;
