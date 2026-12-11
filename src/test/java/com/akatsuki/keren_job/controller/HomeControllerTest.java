@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.spring6.view.ThymeleafViewResolver;
@@ -52,58 +53,64 @@ class HomeControllerTest {
     @Test
     @DisplayName("GET / renders form with HTMX attributes appending to #conversation")
     void getIndexRendersFormWithHtmxAttributes() throws Exception {
-        mockMvc.perform(get("/"))
-                .andExpect(content().string(containsString("hx-post=\"/api/search\"")))
-                .andExpect(content().string(containsString("hx-target=\"#conversation\"")))
-                .andExpect(content().string(containsString("hx-swap=\"beforeend\"")))
-                .andExpect(content().string(containsString("hx-indicator=\"#loading\"")))
-                .andExpect(content().string(containsString("name=\"query\"")));
+        assertIndexContains(
+                "hx-post=\"/api/search\"",
+                "hx-target=\"#conversation\"",
+                "hx-swap=\"beforeend\"",
+                "hx-indicator=\"#loading\"",
+                "name=\"query\"");
     }
 
     @Test
     @DisplayName("GET / renders loading indicator, empty state and conversation container")
     void getIndexRendersLoadingAndResultsElements() throws Exception {
-        mockMvc.perform(get("/"))
-                .andExpect(content().string(containsString("id=\"loading\"")))
-                .andExpect(content().string(containsString("id=\"conversation\"")))
-                .andExpect(content().string(containsString("id=\"empty-state\"")))
-                .andExpect(content().string(containsString("id=\"validation-message\"")));
+        assertIndexContains(
+                "id=\"loading\"",
+                "id=\"conversation\"",
+                "id=\"empty-state\"",
+                "id=\"validation-message\"");
     }
 
     @Test
     @DisplayName("GET / renders the message composer at the bottom")
     void getIndexRendersComposer() throws Exception {
-        mockMvc.perform(get("/"))
-                .andExpect(content().string(containsString("id=\"composer\"")))
-                .andExpect(content().string(containsString("class=\"composer\"")))
-                .andExpect(content().string(containsString(">Send</button>")));
+        assertIndexContains(
+                "id=\"composer\"",
+                "class=\"composer\"",
+                ">Send</button>");
     }
 
     @Test
     @DisplayName("GET / textarea has autofocus attribute")
     void textareaHasAutofocus() throws Exception {
-        mockMvc.perform(get("/"))
-                .andExpect(content().string(containsString("autofocus")));
+        assertIndexContains("autofocus");
     }
 
     @Test
     @DisplayName("GET / renders the CV tailor form as a multipart upload")
     void getIndexRendersCvTailorForm() throws Exception {
-        mockMvc.perform(get("/"))
-                .andExpect(content().string(containsString("hx-post=\"/api/tailor\"")))
-                .andExpect(content().string(containsString("hx-encoding=\"multipart/form-data\"")))
-                .andExpect(content().string(containsString("name=\"cvFile\"")))
-                .andExpect(content().string(containsString("accept=\"application/pdf,.pdf\"")))
-                .andExpect(content().string(containsString("name=\"job\"")))
-                .andExpect(content().string(containsString("id=\"tailoring\"")));
+        assertIndexContains(
+                "hx-post=\"/api/tailor\"",
+                "hx-encoding=\"multipart/form-data\"",
+                "name=\"cvFile\"",
+                "accept=\"application/pdf,.pdf\"",
+                "name=\"job\"",
+                "id=\"tailoring\"");
     }
 
     @Test
     @DisplayName("GET / renders client-side validation and request-state scripts")
     void rendersInlineScripts() throws Exception {
-        mockMvc.perform(get("/"))
-                .andExpect(content().string(containsString("htmx:beforeRequest")))
-                .andExpect(content().string(containsString("htmx:afterRequest")))
-                .andExpect(content().string(containsString("validation-message")));
+        assertIndexContains(
+                "htmx:beforeRequest",
+                "htmx:afterRequest",
+                "validation-message");
+    }
+
+    private void assertIndexContains(String... fragments) throws Exception {
+        ResultActions actions = mockMvc.perform(get("/")).andExpect(status().isOk());
+        for (String fragment : fragments) {
+            actions.andExpect(content().string(containsString(fragment)));
+        }
     }
 }

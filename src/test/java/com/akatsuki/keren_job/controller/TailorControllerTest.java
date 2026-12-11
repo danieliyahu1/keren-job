@@ -69,71 +69,39 @@ class TailorControllerTest {
     @Test
     @DisplayName("rejects a file that is not a PDF")
     void rejectsAFileThatIsNotAPdf() throws Exception {
-        mockMvc.perform(multipart("/api/tailor")
-                        .file(new MockMultipartFile("cvFile", "cv.docx",
-                                "application/msword", "not a pdf".getBytes()))
-                        .param("job", "Backend engineer"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("fragments/error :: error"))
-                .andExpect(model().attribute("message", "Please upload a PDF file."));
-
-        verifyNoInteractions(tailorService);
+        assertRejected("Please upload a PDF file.",
+                new MockMultipartFile("cvFile", "cv.docx",
+                        "application/msword", "not a pdf".getBytes()));
     }
 
     @Test
     @DisplayName("rejects a request without a file")
     void rejectsAMissingFile() throws Exception {
-        mockMvc.perform(multipart("/api/tailor")
-                        .param("job", "Backend engineer"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("fragments/error :: error"))
-                .andExpect(model().attribute("message", "Choose a PDF file to upload."));
-
-        verifyNoInteractions(tailorService);
+        assertRejected("Choose a PDF file to upload.");
     }
 
     @Test
     @DisplayName("rejects an empty file")
     void rejectsAnEmptyFile() throws Exception {
-        mockMvc.perform(multipart("/api/tailor")
-                        .file(new MockMultipartFile("cvFile", "cv.pdf",
-                                "application/pdf", new byte[0]))
-                        .param("job", "Backend engineer"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("fragments/error :: error"))
-                .andExpect(model().attribute("message", "Choose a PDF file to upload."));
-
-        verifyNoInteractions(tailorService);
+        assertRejected("Choose a PDF file to upload.",
+                new MockMultipartFile("cvFile", "cv.pdf",
+                        "application/pdf", new byte[0]));
     }
 
     @Test
     @DisplayName("rejects bytes that claim to be a PDF but cannot be parsed")
     void rejectsAMalformedPdf() throws Exception {
-        mockMvc.perform(multipart("/api/tailor")
-                        .file(new MockMultipartFile("cvFile", "cv.pdf",
-                                "application/pdf", "not a real pdf".getBytes()))
-                        .param("job", "Backend engineer"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("fragments/error :: error"))
-                .andExpect(model().attribute("message",
-                        "This PDF could not be read. Try another file."));
-
-        verifyNoInteractions(tailorService);
+        assertRejected("This PDF could not be read. Try another file.",
+                new MockMultipartFile("cvFile", "cv.pdf",
+                        "application/pdf", "not a real pdf".getBytes()));
     }
 
     @Test
     @DisplayName("rejects a PDF that has no text layer, such as a scan")
     void rejectsAPdfWithoutText() throws Exception {
-        mockMvc.perform(multipart("/api/tailor")
-                        .file(new MockMultipartFile("cvFile", "cv.pdf",
-                                "application/pdf", pdfWithoutText()))
-                        .param("job", "Backend engineer"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("fragments/error :: error"))
-                .andExpect(model().attribute("message",
-                        "This PDF has no text. Upload a text-based PDF."));
-
-        verifyNoInteractions(tailorService);
+        assertRejected("This PDF has no text. Upload a text-based PDF.",
+                new MockMultipartFile("cvFile", "cv.pdf",
+                        "application/pdf", pdfWithoutText()));
     }
 
     @Test
@@ -142,13 +110,25 @@ class TailorControllerTest {
         when(tailorService.tailor(anyString(), anyString()))
                 .thenThrow(new RuntimeException("OpenCode prompt returned HTTP 502"));
 
-        mockMvc.perform(multipart("/api/tailor")
-                        .file(pdf("cv.pdf", "Java developer"))
-                        .param("job", "Backend engineer"))
+        assertErrorResponse("OpenCode prompt returned HTTP 502\n\nPlease reach Daniel.",
+                pdf("cv.pdf", "Java developer"));
+    }
+
+    private void assertRejected(String message, MockMultipartFile... files) throws Exception {
+        assertErrorResponse(message, files);
+        verifyNoInteractions(tailorService);
+    }
+
+    private void assertErrorResponse(String message, MockMultipartFile... files) throws Exception {
+        var request = multipart("/api/tailor").param("job", "Backend engineer");
+        for (MockMultipartFile file : files) {
+            request.file(file);
+        }
+
+        mockMvc.perform(request)
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/error :: error"))
-                .andExpect(model().attribute("message",
-                        "OpenCode prompt returned HTTP 502\n\nPlease reach Daniel."));
+                .andExpect(model().attribute("message", message));
     }
 
     private static MockMultipartFile pdf(String filename, String text) throws IOException {
