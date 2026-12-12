@@ -12,8 +12,8 @@ does not block an unrelated edit. A duplicate pair counts when either side
 overlaps changed lines.
 
 Coverage is produced the same way crapper produces it (Maven + JaCoCo here).
-If the coverage report cannot be produced, the gate fails instead of quietly
-treating every function as uncovered.
+A tool that cannot run completely is not a threshold violation: the script
+exits 3 and writes the reason, so the caller can comment instead of failing.
 """
 
 from __future__ import annotations
@@ -37,6 +37,17 @@ CRAP_THRESHOLD = 10.0
 DUPLICATION_THRESHOLD = 0.8
 DUPLICATION_MIN_LINES = 4
 DUPLICATION_MIN_NODES = 20
+
+# The gate has to know whether the tests and JaCoCo finished, so it runs the
+# coverage command itself instead of letting crapper run it and score 0%.
+# An argument vector, not a string, so no shell is involved.
+COVERAGE_COMMAND = [
+    "mvn",
+    "-q",
+    "org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent",
+    "test",
+    "org.jacoco:jacoco-maven-plugin:0.8.12:report",
+]
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
@@ -122,8 +133,12 @@ def _touches(
     )
 
 
+def _markers_for(language: str) -> tuple[str, ...]:
+    return _COVERAGE_MARKERS.get(language, ())
+
+
 def _has_coverage_setup(file: Path, root: Path, language: str) -> bool:
-    markers = _COVERAGE_MARKERS.get(language, ())
+    markers = _markers_for(language)
     current = file.parent
     while True:
         if any((current / marker).is_file() for marker in markers):
@@ -150,6 +165,7 @@ def _crap_findings(
     use_existing_coverage: bool,
 ):
     files: list[Path] = []
+    skipped: list[str] = []
     for path in changed:
         full = root / path
         if not full.is_file():
@@ -159,20 +175,39 @@ def _crap_findings(
         if language is None or is_test_file(relative):
             continue
         if not _has_coverage_setup(full, root, language):
+            # crapper had no way to score this file. Passing would report a
+            # gate that never ran, so it is an error, not a skip.
+            skipped.append(f"{relative} ({language})")
             continue
         files.append(full.resolve())
 
+    # A file crapper cannot score is reported, but it must not stop the files
+    # it can score: a touched Python script would otherwise switch the gate
+    # off for every Java change in the same PR.
+    problems: list[str] = []
+    if skipped:
+        problems.append(
+            "crapper cannot produce coverage for changed source files: "
+            + ", ".join(sorted(skipped))
+        )
+
     if not files:
-        return [], 0
+        return [], 0, problems
 
     if not use_existing_coverage:
-        run_coverage(root, files, None)
+        status = run_coverage(root, files, COVERAGE_COMMAND)
+        if status != 0:
+            problems.append(
+                f"the coverage command exited {status}; CRAP was not scored"
+            )
+            return [], 0, problems
     bundle = load_bundle(root)
     if not _has_coverage(bundle):
-        raise GateError(
+        problems.append(
             "coverage reports were not produced; the tests probably failed "
             "before JaCoCo could write them"
         )
+        return [], 0, problems
 
     relatives = [_source_path(file, root) for file in files]
     bundle.bind_sources(relatives)
@@ -195,7 +230,7 @@ def _crap_findings(
             entry = make_entry(function, coverage)
             if entry.crap is not None and entry.crap >= CRAP_THRESHOLD:
                 findings.append((function, entry))
-    return findings, checked
+    return findings, checked, problems
 
 
 def _tracked_source_files(root: Path) -> list[Path]:
@@ -229,6 +264,12 @@ def _duplication_findings(
     for warning in warnings:
         print(f"dryer: {warning}", file=sys.stderr)
 
+    # A file dryer could not parse was not scanned. The findings it did
+    # produce still count; the gap is reported alongside them.
+    problems = []
+    if warnings:
+        problems.append("dryer could not scan the repository: " + "; ".join(warnings))
+
     findings = []
     for duplicate in find_duplicates(entries, DUPLICATION_THRESHOLD):
         if _touches(
@@ -243,7 +284,7 @@ def _duplication_findings(
             duplicate.right.end_line,
         ):
             findings.append(duplicate)
-    return findings
+    return findings, problems
 
 
 def _print_report(crap_findings, crap_checked, duplication_findings) -> None:
@@ -281,6 +322,20 @@ def _print_report(crap_findings, crap_checked, duplication_findings) -> None:
         print("  PASS no changed duplicate pair reaches the threshold.")
 
 
+def _note(path: str | None, reason: str) -> None:
+    """Write the PR comment body explaining why the gate did not run."""
+
+    if not path:
+        return
+    Path(path).write_text(
+        "## Quality gate did not run\n\n"
+        f"{reason}\n\n"
+        "The CRAP and duplication thresholds were **not fully** checked for "
+        "this pull request. Fix what the message above names, then push again.\n",
+        encoding="utf-8",
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -298,6 +353,11 @@ def main() -> int:
         action="store_true",
         help="Read coverage already on disk instead of rerunning the tests",
     )
+    parser.add_argument(
+        "--note-file",
+        default=None,
+        help="Write the reason the gate could not run to this file",
+    )
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
@@ -307,16 +367,39 @@ def main() -> int:
             print("No added or modified lines; quality gate skipped.")
             return 0
 
-        crap_findings, crap_checked = _crap_findings(
+        crap_findings, crap_checked, problems = _crap_findings(
             root, list(ranges), ranges, args.use_existing_coverage
         )
-        duplication_findings = _duplication_findings(root, ranges)
+        duplication_findings, dryer_problems = _duplication_findings(root, ranges)
+        problems += dryer_problems
     except GateError as error:
-        print(f"quality gate: {error}", file=sys.stderr)
-        return 2
+        # Git itself failed: nothing was measured at all.
+        _note(args.note_file, str(error))
+        print(f"quality gate could not run: {error}", file=sys.stderr)
+        return 3
+    except Exception as error:  # noqa: BLE001 - a crash is still "could not run"
+        reason = f"the tools crashed ({type(error).__name__}: {error})"
+        _note(args.note_file, reason)
+        print(f"quality gate could not run: {reason}", file=sys.stderr)
+        return 3
 
     _print_report(crap_findings, crap_checked, duplication_findings)
-    return 1 if crap_findings or duplication_findings else 0
+
+    # A broken threshold fails the check, even if some files could not be
+    # measured: what was measured is enough to reject the PR.
+    if crap_findings or duplication_findings:
+        return 1
+
+    if problems:
+        _note(args.note_file, "\n\n".join(f"- {problem}" for problem in problems))
+        print(
+            "quality gate could not run completely:\n  "
+            + "\n  ".join(problems),
+            file=sys.stderr,
+        )
+        return 3
+
+    return 0
 
 
 if __name__ == "__main__":
