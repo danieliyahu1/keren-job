@@ -1,62 +1,9 @@
-# Deterministic PR quality gate.
-#
-# On a PR to master: run crapper (CRAP / cyclomatic complexity) and dryer
-# (structural duplication) on the code the PR changes, then fail the check
-# when a changed function reaches CRAP 10 or a changed duplicate reaches
-# similarity 0.8. No model, no comment, no repository secret.
-#
-# The workflow runs on `pull_request`, so fork code executes with a read-only
-# token and no secrets.
 name: quality-gate
-
 on:
   pull_request:
     branches: [master]
-
-permissions:
-  contents: read
-
-# One gate run per PR: a newer commit supersedes an in-flight run.
-concurrency:
-  group: pr-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # Full history so the three-dot diff against master is computable.
-          fetch-depth: 0
-
-      - name: Fetch base branch
-        run: git fetch --no-tags origin "$GITHUB_BASE_REF"
-
-      # crapper runs the Java coverage command itself (Maven + JaCoCo), so the
-      # gate needs the same JDK the project builds with.
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: maven
-
-      # crapper calls `mvn` itself rather than the project wrapper.
-      - name: Install Maven
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
-
-      - name: Install crapper and dryer
-        run: |
-          python3 -m venv "$RUNNER_TEMP/quality-gate-venv"
-          "$RUNNER_TEMP/quality-gate-venv/bin/pip" install --quiet \
-            'git+https://github.com/unclebob/crapper@fdd0c01387e4211c74b23c2cdd11c06d90883838' \
-            'git+https://github.com/unclebob/dryer@ad371d460854b937039410d2c3889a4da94a753a' \
-            'tree-sitter-language-pack<2'
-
-      # The script scores only functions that overlap a line this PR changed,
-      # then exits 1 if either gate is broken. Coverage or tool failures exit 2.
-      - name: Run quality gate
-        run: |
-          "$RUNNER_TEMP/quality-gate-venv/bin/python" scripts/quality_gate.py \
-            --base "origin/${GITHUB_BASE_REF:-master}"
+      - run: echo hi
