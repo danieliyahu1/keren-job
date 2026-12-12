@@ -7,7 +7,7 @@
 #
 # The workflow runs on `pull_request`, so fork code executes with a read-only
 # token and no secrets.
-name: pr-review
+name: quality-gate
 
 on:
   pull_request:
