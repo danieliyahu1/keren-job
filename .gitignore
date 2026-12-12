@@ -38,3 +38,7 @@ opencode-runtime/
 opencode-logs/
 .playwright-mcp/
 agent/.git/
+
+### Quality tools ###
+__pycache__/
+.metrics/
