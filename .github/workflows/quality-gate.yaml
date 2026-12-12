@@ -3,7 +3,11 @@
 # On a PR to master: run crapper (CRAP / cyclomatic complexity) and dryer
 # (structural duplication) on the code the PR changes, then fail the check
 # when a changed function reaches CRAP 10 or a changed duplicate reaches
-# similarity 0.8. No model, no comment, no repository secret.
+# similarity 0.8.
+#
+# If the tools cannot run at all, the check stays green and the reason is
+# posted as a PR comment: a tool that never ran is not a threshold violation,
+# and blocking the PR on it only hides the cause.
 #
 # The workflow runs on `pull_request`, so fork code executes with a read-only
 # token and no secrets.
@@ -15,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 # One gate run per PR: a newer commit supersedes an in-flight run.
 concurrency:
@@ -54,9 +59,28 @@ jobs:
             'git+https://github.com/unclebob/dryer@ad371d460854b937039410d2c3889a4da94a753a' \
             'tree-sitter-language-pack<2'
 
-      # The script scores only functions that overlap a line this PR changed,
-      # then exits 1 if either gate is broken. Coverage or tool failures exit 2.
+      # Exit 1 means a threshold was broken: the job fails.
+      # Exit 3 means the tools could not run: the job stays green and the
+      # reason is posted as a comment instead, so the PR is not blocked by
+      # a missing tool while nobody can see why.
       - name: Run quality gate
+        id: gate
         run: |
+          set +e
           "$RUNNER_TEMP/quality-gate-venv/bin/python" scripts/quality_gate.py \
-            --base "origin/${GITHUB_BASE_REF:-master}"
+            --base "origin/${GITHUB_BASE_REF:-master}" \
+            --note-file "$RUNNER_TEMP/gate-note.md"
+          code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "could_not_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Comment why the gate could not run
+        if: steps.gate.outputs.could_not_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" \
+            --body-file "$RUNNER_TEMP/gate-note.md"
