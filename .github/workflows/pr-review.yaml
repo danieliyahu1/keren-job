@@ -1,27 +1,22 @@
-# PR quality-gate agent.
+# Deterministic PR quality gate.
 #
 # On a PR to master: run crapper (CRAP / cyclomatic complexity) and dryer
-# (structural duplication) on the changed code, then have an OpenCode agent
-# analyze the results and write a review comment (CRAP < 10, dup < 0.8).
+# (structural duplication) on the code the PR changes, then fail the check
+# when a changed function reaches CRAP 10 or a changed duplicate reaches
+# similarity 0.8. No model, no comment, no repository secret.
 #
-# Read-only: it never pushes code. It needs `contents: read` to check out the
-# PR and `pull-requests: write` to post the review comment. The agent's model
-# is opencode/big-pickle (OpenCode Zen), authenticated by the OPENCODE_API_KEY
-# repository secret.
+# The workflow runs on `pull_request`, so fork code executes with a read-only
+# token and no secrets.
 name: pr-review
 
 on:
-  # pull_request_target: runs on every PR (including forks) with the base
-  # repo's secrets and no approval gate. Accepted risk: the review agent runs
-  # against fork-controlled code while holding OPENCODE_API_KEY.
-  pull_request_target:
+  pull_request:
     branches: [master]
 
 permissions:
   contents: read
-  pull-requests: write
 
-# One review per PR: a newer commit supersedes an in-flight review.
+# One gate run per PR: a newer commit supersedes an in-flight run.
 concurrency:
   group: pr-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -31,124 +26,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # pull_request_target checks out the base branch by default, so point it
-      # at the PR head explicitly.
-      - name: Check out PR
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.pull_request.number }}/head
-          # actions/checkout refuses to check out fork code in a
-          # pull_request_target workflow unless this is set. Accepted risk
-          # (see the trigger note at the top of this file).
-          allow-unsafe-pr-checkout: true
           # Full history so the three-dot diff against master is computable.
           fetch-depth: 0
 
       - name: Fetch base branch
-        run: git fetch --no-tags origin master
+        run: git fetch --no-tags origin "$GITHUB_BASE_REF"
+
+      # crapper runs the Java coverage command itself (Maven + JaCoCo), so the
+      # gate needs the same JDK the project builds with.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # crapper calls `mvn` itself rather than the project wrapper.
+      - name: Install Maven
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
 
       - name: Install crapper and dryer
         run: |
-          pipx install git+https://github.com/unclebob/crapper
-          pipx install git+https://github.com/unclebob/dryer
-          # tree-sitter-language-pack 2.x removed `download`/`get_parser`,
-          # which crapper and dryer import. `pipx inject` refuses to change an
-          # already-installed package, so downgrade through runpip instead.
-          pipx runpip crapper install 'tree-sitter-language-pack<2'
-          pipx runpip dryer install 'tree-sitter-language-pack<2'
+          python3 -m venv "$RUNNER_TEMP/quality-gate-venv"
+          "$RUNNER_TEMP/quality-gate-venv/bin/pip" install --quiet \
+            'git+https://github.com/unclebob/crapper@fdd0c01387e4211c74b23c2cdd11c06d90883838' \
+            'git+https://github.com/unclebob/dryer@ad371d460854b937039410d2c3889a4da94a753a' \
+            'tree-sitter-language-pack<2'
 
-      # Run both tools on the PR's changed files. A tool failure must not kill
-      # the review: the agent reads whatever output they produced.
-      - name: Run crapper and dryer
+      # The script scores only functions that overlap a line this PR changed,
+      # then exits 1 if either gate is broken. Coverage or tool failures exit 2.
+      - name: Run quality gate
         run: |
-          git diff --name-only origin/master...HEAD > /tmp/changed.txt
-          echo "--- changed files ---"
-          cat /tmp/changed.txt
-          crapper $(cat /tmp/changed.txt) > /tmp/crapper.out 2>&1 || true
-          dryer  $(cat /tmp/changed.txt) > /tmp/dryer.out  2>&1 || true
-          echo "--- crapper ---"
-          cat /tmp/crapper.out
-          echo "--- dryer ---"
-          cat /tmp/dryer.out
-
-      - name: Install OpenCode
-        run: npm install -g @opencode/cli@2
-
-      # System prompt: analyze the tool results and comment. No code changes.
-      - name: Prepare review prompt
-        run: |
-          cat > /tmp/prompt.md <<'EOF'
-          You are reviewing a pull request. Analyze the quality-tool results
-          and comment on the PR. Never edit files and never push.
-
-          # Quality gates
-
-          ## Crapper (CRAP)
-
-          * Every function must stay under CRAP 10.
-          * A function over CRAP 10 is a finding: suggest splitting it, testing
-            it, or both.
-          * Consider whether case statements are worth reducing.
-
-          ## Dryer (duplication)
-
-          * Duplicate blocks with similarity 0.8 or above are a finding and
-            should be eliminated.
-
-          # Review task
-
-          The quality tools were already run for you; do not re-run them:
-            - /tmp/crapper.out      CRAP / cyclomatic complexity
-            - /tmp/dryer.out        structural duplication
-
-          Read those files yourself; do not ask for their contents, and skip one
-          quietly if it does not exist.
-
-          1. Read the diff with `git diff origin/master...HEAD`.
-          2. Read /tmp/crapper.out and /tmp/dryer.out.
-          3. You are reviewing the PR only: report findings only for code
-             this PR changed, and ignore pre-existing code even if it sits
-             in a touched file.
-          4. Produce two outputs:
-
-             a. Full report: write every finding (changed code only) to
-                /tmp/full-report.md, grouped by severity (High / Medium /
-                Low). Include the file, line, metric value, and one sentence
-                each.
-
-             b. PR comment: your reply, with up to 5 findings from each
-                tool, most important first. Report only
-                what the diff and the tool output show; do not invent
-                findings. If there are no findings, write "No issues found."
-
-          Output only the PR comment body — no preamble, and no code fence
-          around the whole comment.
-          EOF
-
-      - name: Run review agent
-        env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-        run: |
-          opencode run --standalone --archived --auto \
-            --model opencode/big-pickle --agent build \
-            "$(cat /tmp/prompt.md)" > /tmp/review.md 2>/tmp/review.log || true
-          echo "--- review ---"
-          cat /tmp/review.md
-          if [ ! -s /tmp/review.md ]; then
-            echo "--- review.log ---"
-            cat /tmp/review.log
-            echo "agent produced no review; skipping comment" >&2
-            exit 0
-          fi
-
-      - name: Upload full report
-        uses: actions/upload-artifact@v4
-        with:
-          name: pr-review-full-report
-          path: /tmp/full-report.md
-          if-no-files-found: warn
-
-      - name: Post review comment
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/review.md
+          "$RUNNER_TEMP/quality-gate-venv/bin/python" scripts/quality_gate.py \
+            --base "origin/${GITHUB_BASE_REF:-master}"
