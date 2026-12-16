@@ -26,7 +26,7 @@ class SearchController {
 
     private static final String FORM_ID_PARAM = "__formId";
     private static final String CUSTOM_PREFIX = "__custom_";
-    static final String CONTACT_HINT = "Please reach Daniel.";
+    static final String GENERIC_FAILURE = "Something went wrong on our side. Please try again.";
 
     private final OpenCodeService openCodeService;
 
@@ -51,7 +51,7 @@ class SearchController {
             return "fragments/error :: error";
         } catch (Exception e) {
             log.error("Search failed", e);
-            model.addAttribute("message", failureMessage(e));
+            model.addAttribute("message", failureMessage());
             return "fragments/error :: error";
         }
     }
@@ -68,7 +68,7 @@ class SearchController {
             return "fragments/error :: error";
         } catch (Exception e) {
             log.error("Form answer failed", e);
-            model.addAttribute("message", failureMessage(e));
+            model.addAttribute("message", failureMessage());
             return "fragments/error :: error";
         }
     }
@@ -84,24 +84,20 @@ class SearchController {
                 yield "fragments/question :: question";
             }
             case Outcome.Error error -> {
-                model.addAttribute("message", withContactHint(error.detail()));
+                log.warn("Search turn failed in OpenCode: {}", error.detail());
+                model.addAttribute("message", GENERIC_FAILURE);
                 yield "fragments/error :: error";
             }
         };
     }
 
-    /** Shows the failure exactly as it came back, then tells the user who to reach. */
-    static String failureMessage(Throwable error) {
-        String detail = error.getMessage();
-        if (detail == null || detail.isBlank()) {
-            detail = error.getClass().getSimpleName();
-        }
-        return withContactHint(detail);
-    }
-
-    static String withContactHint(String detail) {
-        String text = detail == null || detail.isBlank() ? "Something went wrong." : detail;
-        return text + "\n\n" + CONTACT_HINT;
+    /**
+     * Unexpected failures are already logged with their stack trace, so the user
+     * gets one generic message plus the error fragment's retry button instead of
+     * raw exception text (internal URLs, provider payloads, session ids).
+     */
+    static String failureMessage() {
+        return GENERIC_FAILURE;
     }
 
     private static Map<String, Object> toAnswer(MultiValueMap<String, String> fields, Form form) {

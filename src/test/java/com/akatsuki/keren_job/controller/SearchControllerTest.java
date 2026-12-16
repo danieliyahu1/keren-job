@@ -104,8 +104,8 @@ class SearchControllerTest {
         }
 
         @Test
-        @DisplayName("a failed turn shows the raw error and tells the user to reach Daniel")
-        void errorOutcomeReturnsRawErrorAndContactHint() throws Exception {
+        @DisplayName("a failed turn shows a generic message and keeps the raw error out of the page")
+        void errorOutcomeReturnsGenericMessage() throws Exception {
             String raw = "{\"type\":\"provider.quota\",\"status\":402,"
                     + "\"message\":\"Insufficient balance.\"}";
             when(openCodeService.search(any(), anyString())).thenReturn(new Outcome.Error(raw));
@@ -113,20 +113,19 @@ class SearchControllerTest {
             mockMvc.perform(post("/api/search").session(session).param("query", "developer"))
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/error :: error"))
-                    .andExpect(model().attribute("message", raw + "\n\nPlease reach Daniel."));
+                    .andExpect(model().attribute("message", SearchController.GENERIC_FAILURE));
         }
 
         @Test
-        @DisplayName("an unexpected exception shows its message and tells the user to reach Daniel")
-        void exceptionReturnsMessageAndContactHint() throws Exception {
+        @DisplayName("an unexpected exception shows a generic message, not the exception text")
+        void exceptionReturnsGenericMessage() throws Exception {
             when(openCodeService.search(any(), anyString()))
                     .thenThrow(new RuntimeException("OpenCode prompt returned HTTP 502"));
 
             mockMvc.perform(post("/api/search").session(session).param("query", "developer"))
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/error :: error"))
-                    .andExpect(model().attribute("message",
-                            "OpenCode prompt returned HTTP 502\n\nPlease reach Daniel."));
+                    .andExpect(model().attribute("message", SearchController.GENERIC_FAILURE));
         }
 
         @Test
