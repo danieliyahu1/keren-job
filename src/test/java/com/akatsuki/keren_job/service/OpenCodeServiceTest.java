@@ -12,13 +12,21 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpSession;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -110,6 +118,41 @@ class OpenCodeServiceTest {
                 .hasMessage("A search is already running in another tab.");
 
         verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("concurrent searches on one session: exactly one runs, the rest are rejected")
+    void concurrentSearchesRunOnlyOnce() throws Exception {
+        int callers = 8;
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0");
+        when(agent.await("ses_1", "msg_0")).thenReturn(new Outcome.Answer("done"));
+
+        CountDownLatch rejected = new CountDownLatch(callers - 1);
+        AtomicInteger completed = new AtomicInteger();
+        // The one running turn stays busy until every other caller has been rejected.
+        doAnswer(invocation -> rejected.await(10, TimeUnit.SECONDS)).when(agent).prompt(eq("ses_1"), any());
+
+        ExecutorService pool = Executors.newFixedThreadPool(callers);
+        pool.invokeAll(Collections.nCopies(callers, searchWorker(rejected, completed)));
+        pool.shutdown();
+
+        assertThat(completed.get()).isEqualTo(1);
+        assertThat(rejected.getCount()).isZero();
+        verify(agent, times(1)).prompt(eq("ses_1"), any());
+        assertThat(OpenCodeService.isBusy(session)).isFalse();
+    }
+
+    private Callable<Void> searchWorker(CountDownLatch rejected, AtomicInteger completed) {
+        return () -> {
+            try {
+                openCodeService.search(session, "find jobs");
+                completed.incrementAndGet();
+            } catch (UserMessageException e) {
+                rejected.countDown();
+            }
+            return null;
+        };
     }
 
     @Test

@@ -6,6 +6,7 @@ import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import jakarta.servlet.http.HttpSession;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.WebUtils;
 
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -43,13 +44,11 @@ public class OpenCodeService {
         if (query == null || query.isBlank()) {
             throw new IllegalArgumentException("query must not be blank");
         }
-        if (isBusy(http)) {
+        if (!tryAcquireBusy(http)) {
             throw new UserMessageException(ALREADY_RUNNING);
         }
-        dismissPendingQuestion(http);
-
-        http.setAttribute(ATTR_BUSY, Boolean.TRUE);
         try {
+            dismissPendingQuestion(http);
             log.info("Sending prompt ({} chars): {}", query.length(), query);
             return runTurn(http, true, sessionId -> agent.prompt(sessionId, query));
         } finally {
@@ -82,20 +81,32 @@ public class OpenCodeService {
 
     /** Replies to the agent's pending form and waits for the next answer or question. */
     public Outcome answer(HttpSession http, Map<String, Object> values) {
-        if (isBusy(http)) {
+        if (!tryAcquireBusy(http)) {
             throw new UserMessageException(NO_QUESTION);
         }
-        String formId = pendingFormId(http);
-        if (formId == null) {
-            throw new UserMessageException(NO_QUESTION);
-        }
-
-        http.setAttribute(ATTR_BUSY, Boolean.TRUE);
         try {
+            String formId = pendingFormId(http);
+            if (formId == null) {
+                throw new UserMessageException(NO_QUESTION);
+            }
             log.info("Sending form reply formId='{}'", formId);
             return runTurn(http, false, sessionId -> agent.reply(sessionId, formId, values));
         } finally {
             http.setAttribute(ATTR_BUSY, Boolean.FALSE);
+        }
+    }
+
+    /**
+     * Atomically checks and sets the busy flag, so two requests on one session
+     * (double click, second tab) cannot both pass the check.
+     */
+    private static boolean tryAcquireBusy(HttpSession http) {
+        synchronized (WebUtils.getSessionMutex(http)) {
+            if (isBusy(http)) {
+                return false;
+            }
+            http.setAttribute(ATTR_BUSY, Boolean.TRUE);
+            return true;
         }
     }
 
