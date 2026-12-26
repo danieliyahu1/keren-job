@@ -4,7 +4,7 @@
             <div class="response-body" th:text="${responseText}"></div>
         </div>
         <div class="job-cards" th:if="${!#lists.isEmpty(jobs)}" aria-label="Job matches" role="list">
-            <div class="job-card" th:each="job : ${jobs}" role="listitem">
+            <div class="job-card" th:each="job, match : ${jobs}" role="listitem">
                 <h2 th:text="${job.title}"></h2>
                 <p class="job-company" th:text="${job.company}"></p>
                 <ul class="job-meta" th:if="${!#strings.isEmpty(job.location) or !#strings.isEmpty(job.workMode) or !#strings.isEmpty(job.postedDate)}">
@@ -14,26 +14,23 @@
                 </ul>
                 <p th:if="${!#strings.isEmpty(job.why)}"><strong>Why it matches:</strong> <span th:text="${job.why}"></span></p>
                 <a th:href="${job.url}" th:attr="aria-label=|View posting: ${job.title}|">View posting</a>
+                <details class="tailor">
+                    <summary>Tailor my CV for this job</summary>
+                    <form hx-post="/api/tailor"
+                          hx-encoding="multipart/form-data"
+                          hx-target="#conversation"
+                          hx-swap="beforeend"
+                          hx-indicator="#tailoring">
+                        <input type="hidden" name="searchId" th:value="${searchId}">
+                        <input type="hidden" name="matchIndex" th:value="${match.index}">
+                        <label class="tailor-file">
+                            <span>CV (PDF)</span>
+                            <input type="file" name="cvFile" accept="application/pdf,.pdf" required>
+                        </label>
+                        <button type="submit">Tailor</button>
+                    </form>
+                </details>
             </div>
         </div>
-        <details class="tailor" th:if="${hasJobs}">
-            <summary>Tailor my CV for this job</summary>
-            <form hx-post="/api/tailor"
-                  hx-encoding="multipart/form-data"
-                  hx-target="#conversation"
-                  hx-swap="beforeend"
-                  hx-indicator="#tailoring">
-                <label class="tailor-file" for="cvFile">
-                    <span>CV (PDF)</span>
-                    <input id="cvFile" type="file" name="cvFile" accept="application/pdf,.pdf" required>
-                </label>
-                <label class="tailor-file" for="job">
-                    <span>Job description</span>
-                    <textarea id="job" name="job" rows="4"
-                              placeholder="Paste the job description" required></textarea>
-                </label>
-                <button type="submit">Tailor</button>
-            </form>
-        </details>
     </div>
 </div>
