@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app
-          image: ghcr.io/danieliyahu1/keren-job:sha-c26d340160348554ec1c26d691e2337527ad5f11@sha256:5491dbcd764f4aff24a4056178b7928ddfec1cba9ae02afefb44e314561d7871
+          image: ghcr.io/danieliyahu1/keren-job:sha-2f67999889776cde0639b0b763117f4c2125f652@sha256:22413169cf16e64bf2a40821a781d9f6c2f4cbab9110814bac944bd749a53a8f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
