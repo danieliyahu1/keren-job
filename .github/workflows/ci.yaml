@@ -1,0 +1,14 @@
+# PR verification: tests and manifest checks only. Publishing lives in
+# publish.yaml and runs on master after merge.
+name: ci
+
+on:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yaml

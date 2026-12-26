@@ -1,0 +1,33 @@
+# The one definition of what "verified" means for this repo: the Java test
+# suite, the Kubernetes manifest schema, and the delivery contract. Called by
+# ci.yaml on a PR and by publish.yaml before publishing master.
+name: verify
+
+on:
+  workflow_call:
+
+jobs:
+  verify:
+    name: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build and test
+        run: bash ./mvnw -B -ntp verify
+
+      - name: Validate Kubernetes manifest schema
+        run: |
+          docker run --rm -v "$PWD/deploy:/deploy" ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -ignore-missing-schemas -summary /deploy
+
+      - name: Validate delivery contract (image pin, probes, scrape, dashboard)
+        run: node scripts/validate-deploy.mjs

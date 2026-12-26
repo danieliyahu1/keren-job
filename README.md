@@ -1,6 +1,6 @@
 # keren-job
 
-[![build-and-push](https://github.com/danieliyahu1/keren-job/actions/workflows/build-and-push.yaml/badge.svg)](https://github.com/danieliyahu1/keren-job/actions/workflows/build-and-push.yaml)
+[![publish](https://github.com/danieliyahu1/keren-job/actions/workflows/publish.yaml/badge.svg)](https://github.com/danieliyahu1/keren-job/actions/workflows/publish.yaml)
 
 **Live:** https://kerenjob.danieliyahu.com
 
@@ -185,7 +185,7 @@ mocked. `scripts/validate-deploy.mjs` additionally checks the delivery contract
 
 ```mermaid
 flowchart LR
-    push["git push to master"] --> ci["GitHub Actions<br/>build-and-push"]
+    push["git push to master"] --> ci["GitHub Actions<br/>publish"]
     ci --> verify["verify<br/>mvnw verify · kubeconform<br/>validate-deploy.mjs"]
     verify --> build["build (arm64)<br/>app + opencode images"]
     build --> smoke["smoke tests<br/>health, UI, metrics, Basic auth"]
@@ -194,7 +194,7 @@ flowchart LR
     argo --> cluster["k3s<br/>Recreate rollout"]
 ```
 
-1. `build-and-push` verifies the build and manifests, publishes both arm64
+1. `publish` verifies the build and manifests, publishes both arm64
    images to ghcr.io, and commits the pinned `sha-<commit>@sha256:<digest>` refs
    into `deploy/deployment.yaml`.
 2. Argo reconciles the cluster to that commit.
