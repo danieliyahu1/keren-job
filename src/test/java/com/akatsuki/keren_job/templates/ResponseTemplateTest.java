@@ -26,4 +26,13 @@ class ResponseTemplateTest {
                 "accept=\"application/pdf,.pdf\"",
                 "name=\"job\"");
     }
+
+    @Test
+    @DisplayName("the CV file input is associated with its label")
+    void cvFileInputIsAssociatedWithItsLabel() {
+        Templates.assertContains("fragments/response",
+                Map.of("responseText", "answer"),
+                "<label class=\"tailor-file\" for=\"cvFile\">",
+                "<input id=\"cvFile\"");
+    }
 }

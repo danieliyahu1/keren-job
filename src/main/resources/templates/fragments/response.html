@@ -10,9 +10,9 @@
                   hx-target="#conversation"
                   hx-swap="beforeend"
                   hx-indicator="#tailoring">
-                <label class="tailor-file">
+                <label class="tailor-file" for="cvFile">
                     <span>CV (PDF)</span>
-                    <input type="file" name="cvFile" accept="application/pdf,.pdf" required>
+                    <input id="cvFile" type="file" name="cvFile" accept="application/pdf,.pdf" required>
                 </label>
                 <textarea name="job" rows="4" placeholder="Paste the job description" required></textarea>
                 <button type="submit">Tailor</button>
