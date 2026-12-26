@@ -1,0 +1,7 @@
+<div th:fragment="pending" class="turn turn-assistant"
+     th:attr="hx-get=${pollUrl}"
+     hx-trigger="load delay:1s"
+     hx-target="this"
+     hx-swap="outerHTML">
+    <div class="bubble typing">Looking for your next job&hellip;</div>
+</div>

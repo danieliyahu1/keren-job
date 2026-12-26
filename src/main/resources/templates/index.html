@@ -33,8 +33,7 @@
                         <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                     </svg>
                 </span>
-                <h2 class="empty-title">Find your next job</h2>
-                <p class="empty-text">Describe the role you want and I'll search for matches.</p>
+                <h2 class="empty-title">Tell us the job. See who's hiring.</h2>
                 <div class="chips">
                     <button type="button" class="chip"
                             data-query="Remote backend engineer, 5+ years of experience">Backend, remote</button>
@@ -43,12 +42,6 @@
                     <button type="button" class="chip"
                             data-query="Junior product manager roles">Junior product</button>
                 </div>
-            </div>
-        </div>
-
-        <div id="loading" class="htmx-indicator">
-            <div class="turn turn-assistant">
-                <div class="bubble typing">Looking for your next job&hellip;</div>
             </div>
         </div>
 
@@ -62,28 +55,11 @@
             <p>Please describe the job you are looking for.</p>
         </div>
 
-        <details class="tailor">
-            <summary>Tailor my CV for a job</summary>
-            <form hx-post="/api/tailor"
-                  hx-encoding="multipart/form-data"
-                  hx-target="#conversation"
-                  hx-swap="beforeend"
-                  hx-indicator="#tailoring">
-                <label class="tailor-file">
-                    <span>CV (PDF)</span>
-                    <input type="file" name="cvFile" accept="application/pdf,.pdf" required>
-                </label>
-                <textarea name="job" rows="4" placeholder="Paste the job description" required></textarea>
-                <button type="submit">Tailor</button>
-            </form>
-        </details>
-
         <form id="composer"
               class="composer"
               hx-post="/api/search"
               hx-target="#conversation"
-              hx-swap="beforeend"
-              hx-indicator="#loading">
+              hx-swap="beforeend">
             <textarea name="query"
                       rows="1"
                       autofocus
@@ -154,16 +130,6 @@
                 .forEach(function (card) { card.classList.add("answered"); });
             scrollToLatest();
         });
-
-        var tailorForm = document.querySelector(".tailor form");
-        if (tailorForm) {
-            tailorForm.addEventListener("submit", function () {
-                if (emptyState) {
-                    emptyState.hidden = true;
-                }
-                scrollToLatest();
-            });
-        }
 
         textarea.addEventListener("input", function () {
             validationMessage.hidden = true;

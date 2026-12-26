@@ -4,6 +4,7 @@ import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Field;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Form;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import com.akatsuki.keren_job.service.OpenCodeService;
+import com.akatsuki.keren_job.service.SearchJobs;
 import com.akatsuki.keren_job.service.UserMessageException;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
@@ -12,6 +13,8 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.MultiValueMap;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
@@ -24,53 +27,51 @@ import java.util.Map;
 @Controller
 class SearchController {
 
+    static final String CONTACT_HINT = "Please reach Daniel.";
+    static final String GONE_MESSAGE = "This search is no longer available. Please try again.";
     private static final String FORM_ID_PARAM = "__formId";
     private static final String CUSTOM_PREFIX = "__custom_";
-    static final String CONTACT_HINT = "Please reach Daniel.";
 
+    private final SearchJobs searchJobs;
     private final OpenCodeService openCodeService;
 
-    SearchController(OpenCodeService openCodeService) {
+    SearchController(SearchJobs searchJobs, OpenCodeService openCodeService) {
+        this.searchJobs = searchJobs;
         this.openCodeService = openCodeService;
     }
 
     @PostMapping("/api/search")
     String search(@Valid SearchRequest request, BindingResult result, HttpSession session, Model model) {
         if (result.hasErrors()) {
-            model.addAttribute("message", result.getFieldError().getDefaultMessage());
-            return "fragments/error :: error";
+            return error(result.getFieldError().getDefaultMessage(), model);
         }
 
         String query = request.query();
-        log.info("Search requested: queryLength={}", query.length());
-
-        try {
-            return render(openCodeService.search(session, query), model);
-        } catch (UserMessageException e) {
-            model.addAttribute("message", e.getMessage());
-            return "fragments/error :: error";
-        } catch (Exception e) {
-            log.error("Search failed", e);
-            model.addAttribute("message", failureMessage(e));
-            return "fragments/error :: error";
-        }
+        String jobId = searchJobs.startSearch(session.getId(), query);
+        log.info("Search requested: queryLength={} jobId={}", query.length(), jobId);
+        return pending(jobId, model);
     }
 
     @PostMapping("/api/search/answer")
     String answer(@RequestParam MultiValueMap<String, String> fields, HttpSession session, Model model) {
-        Map<String, Object> values = toAnswer(fields, openCodeService.pendingForm(session));
+        Map<String, Object> values = toAnswer(fields, openCodeService.pendingForm(session.getId()));
         log.info("Form answer submitted for keys={}", values.keySet());
+        return pending(searchJobs.startAnswer(session.getId(), values), model);
+    }
 
-        try {
-            return render(openCodeService.answer(session, values), model);
-        } catch (UserMessageException e) {
-            model.addAttribute("message", e.getMessage());
-            return "fragments/error :: error";
-        } catch (Exception e) {
-            log.error("Form answer failed", e);
-            model.addAttribute("message", failureMessage(e));
-            return "fragments/error :: error";
-        }
+    @GetMapping("/api/search/{jobId}")
+    String poll(@PathVariable String jobId, Model model) {
+        return searchJobs.state(jobId)
+                .map(state -> render(jobId, state, model))
+                .orElseGet(() -> error(GONE_MESSAGE, model));
+    }
+
+    private String render(String jobId, SearchJobs.State state, Model model) {
+        return switch (state) {
+            case SearchJobs.State.Running running -> pending(jobId, model);
+            case SearchJobs.State.Done done -> render(done.outcome(), model);
+            case SearchJobs.State.Failed failed -> error(failedMessage(failed.error()), model);
+        };
     }
 
     private String render(Outcome outcome, Model model) {
@@ -83,11 +84,22 @@ class SearchController {
                 model.addAttribute("form", question.form());
                 yield "fragments/question :: question";
             }
-            case Outcome.Error error -> {
-                model.addAttribute("message", withContactHint(error.detail()));
-                yield "fragments/error :: error";
-            }
+            case Outcome.Error e -> error(withContactHint(e.detail()), model);
         };
+    }
+
+    private static String pending(String jobId, Model model) {
+        model.addAttribute("pollUrl", "/api/search/" + jobId);
+        return "fragments/pending :: pending";
+    }
+
+    private static String error(String message, Model model) {
+        model.addAttribute("message", message);
+        return "fragments/error :: error";
+    }
+
+    private static String failedMessage(Throwable error) {
+        return error instanceof UserMessageException ? error.getMessage() : failureMessage(error);
     }
 
     /** Shows the failure exactly as it came back, then tells the user who to reach. */
@@ -124,22 +136,26 @@ class SearchController {
                 if (custom == null) {
                     continue;
                 }
-                if ("multiselect".equals(field.type())) {
-                    List<String> combined = new ArrayList<>();
-                    Object existing = values.get(field.key());
-                    if (existing instanceof List<?> list) {
-                        list.forEach(value -> combined.add(String.valueOf(value)));
-                    } else if (existing != null) {
-                        combined.add(String.valueOf(existing));
-                    }
-                    combined.add(custom);
-                    values.put(field.key(), combined);
-                } else {
-                    values.put(field.key(), custom);
-                }
+                addCustomAnswer(values, field, custom);
             }
         }
         return values;
+    }
+
+    private static void addCustomAnswer(Map<String, Object> values, Field field, String custom) {
+        if ("multiselect".equals(field.type())) {
+            List<String> combined = new ArrayList<>();
+            Object existing = values.get(field.key());
+            if (existing instanceof List<?> list) {
+                list.forEach(value -> combined.add(String.valueOf(value)));
+            } else if (existing != null) {
+                combined.add(String.valueOf(existing));
+            }
+            combined.add(custom);
+            values.put(field.key(), combined);
+        } else {
+            values.put(field.key(), custom);
+        }
     }
 
     private static String firstNonBlank(List<String> values) {

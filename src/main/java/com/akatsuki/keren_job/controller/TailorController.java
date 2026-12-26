@@ -37,7 +37,7 @@ class TailorController {
             log.info("Tailor requested: cvLength={} jobLength={}",
                     cv.length(), job == null ? 0 : job.length());
             model.addAttribute("responseText", tailorService.tailor(cv, job));
-            return "fragments/response :: response";
+            return "fragments/tailored :: tailored";
         } catch (UserMessageException e) {
             model.addAttribute("message", e.getMessage());
             return "fragments/error :: error";

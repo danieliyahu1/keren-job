@@ -55,7 +55,7 @@ class TailorControllerTest {
                         .file(pdf("cv.pdf", "Java developer"))
                         .param("job", "Backend engineer"))
                 .andExpect(status().isOk())
-                .andExpect(view().name("fragments/response :: response"))
+                .andExpect(view().name("fragments/tailored :: tailored"))
                 .andExpect(model().attribute("responseText", "tailored cv"));
     }
 
@@ -68,7 +68,7 @@ class TailorControllerTest {
                         .file(pdf("CV.PDF", "Java developer"))
                         .param("job", "Backend engineer"))
                 .andExpect(status().isOk())
-                .andExpect(view().name("fragments/response :: response"));
+                .andExpect(view().name("fragments/tailored :: tailored"));
     }
 
     @ParameterizedTest(name = "{0}")

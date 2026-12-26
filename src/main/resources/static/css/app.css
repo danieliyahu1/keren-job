@@ -163,6 +163,14 @@ main {
     justify-content: flex-start;
 }
 
+.turn-content {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+}
+
 .turn-user .bubble {
     max-width: 86%;
     padding: 10px 14px;
@@ -243,13 +251,6 @@ main {
     font-weight: 600;
     letter-spacing: -0.01em;
     line-height: 1.3;
-}
-
-.empty-text {
-    max-width: 270px;
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--muted);
 }
 
 .chips {
@@ -513,11 +514,6 @@ button:disabled {
 }
 
 /* --------------------------------------------------------- status messages */
-#loading {
-    flex: none;
-    margin: 0 0 6px;
-}
-
 .htmx-indicator {
     display: none;
 }
