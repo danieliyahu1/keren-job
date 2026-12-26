@@ -71,19 +71,18 @@ class OpenCodeServiceTest {
     }
 
     @Test
-    @DisplayName("a Question outcome stores the pending form for the browser")
+    @DisplayName("a Question outcome keeps the form in memory without asking the sidecar again")
     void questionStoresPendingForm() {
         Form form = form("form_1");
         when(agent.createSession()).thenReturn("ses_1");
         when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
         when(agent.await("ses_1", null)).thenReturn(new Outcome.Question(form));
-        when(agent.form("ses_1", "form_1")).thenReturn(form);
 
         Outcome outcome = openCodeService.search(BROWSER, "find jobs");
 
         assertThat(outcome).isEqualTo(new Outcome.Question(form));
         assertThat(openCodeService.pendingForm(BROWSER)).isEqualTo(form);
-        verify(agent).form("ses_1", "form_1");
+        verify(agent, never()).form(anyString(), anyString());
     }
 
     @Test
@@ -116,20 +115,40 @@ class OpenCodeServiceTest {
     }
 
     @Test
-    @DisplayName("a pending form that is gone on the sidecar is forgotten and cannot be answered")
-    void pendingFormClearsFormIdWhenFormIsGone() {
+    @DisplayName("pendingForm answers from memory while another search holds the browser lock")
+    void pendingFormDoesNotWaitForARunningSearch() throws Exception {
         when(agent.createSession()).thenReturn("ses_1");
         when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
-        when(agent.await("ses_1", null)).thenReturn(new Outcome.Question(form("form_1")));
-        when(agent.form("ses_1", "form_1")).thenReturn(null);
+        Form form = form("form_1");
+        CountDownLatch secondSearchStarted = new CountDownLatch(1);
+        CountDownLatch releaseSecondSearch = new CountDownLatch(1);
+        AtomicInteger awaits = new AtomicInteger();
+        when(agent.await("ses_1", null)).thenAnswer(invocation -> {
+            if (awaits.getAndIncrement() == 0) {
+                return new Outcome.Question(form);
+            }
+            secondSearchStarted.countDown();
+            releaseSecondSearch.await(5, TimeUnit.SECONDS);
+            return new Outcome.Answer("done");
+        });
 
-        openCodeService.search(BROWSER, "find jobs");
+        openCodeService.search(BROWSER, "first");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Outcome> running = pool.submit(() -> openCodeService.search(BROWSER, "second"));
+            assertThat(secondSearchStarted.await(5, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(openCodeService.pendingForm(BROWSER)).isNull();
-        assertThatThrownBy(() -> openCodeService.answer(BROWSER, Map.of("role", "dev")))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage("There is no question to answer.");
-        verify(agent, never()).reply(anyString(), anyString(), any());
+            Form pending = openCodeService.pendingForm(BROWSER);
+
+            assertThat(pending).isNull();
+            assertThat(running.isDone()).as("pendingForm returned while the search still holds the lock").isFalse();
+            verify(agent, never()).form(anyString(), anyString());
+
+            releaseSecondSearch.countDown();
+            assertThat(running.get(5, TimeUnit.SECONDS)).isEqualTo(new Outcome.Answer("done"));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
@@ -218,8 +237,8 @@ class OpenCodeServiceTest {
         now.addAndGet(THIRTY_ONE_MINUTES_MS);
 
         assertThat(openCodeService.pendingForm(BROWSER)).isNull();
-        verify(agent).deleteSession("ses_1");
         verify(agent, never()).form(anyString(), anyString());
+        verify(agent, never()).deleteSession(anyString());
     }
 
     @Test

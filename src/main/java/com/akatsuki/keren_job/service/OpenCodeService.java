@@ -58,27 +58,16 @@ public class OpenCodeService {
         }
     }
 
-    /** The form the agent is waiting on for this browser, or {@code null}. */
+    /**
+     * The form the agent is waiting on for this browser, or {@code null}. Reads
+     * memory only: no lock and no sidecar call, so a running search cannot block it.
+     */
     public Form pendingForm(String browserId) {
         Conversation conversation = conversations.get(browserId);
-        if (conversation == null) {
+        if (conversation == null || conversation.isStale(clock.getAsLong())) {
             return null;
         }
-        conversation.lock.lock();
-        try {
-            expireIfStale(conversation);
-            String formId = conversation.formId;
-            if (formId == null || conversation.sessionId == null) {
-                return null;
-            }
-            Form form = agent.form(conversation.sessionId, formId);
-            if (form == null) {
-                conversation.formId = null;
-            }
-            return form;
-        } finally {
-            conversation.lock.unlock();
-        }
+        return conversation.pendingForm;
     }
 
     /** Replies to the agent's pending form and waits for the next answer or question. */
@@ -90,12 +79,12 @@ public class OpenCodeService {
         conversation.lock.lock();
         try {
             expireIfStale(conversation);
-            String formId = conversation.formId;
-            if (formId == null) {
+            Form form = conversation.pendingForm;
+            if (form == null) {
                 throw new UserMessageException(NO_QUESTION);
             }
-            log.info("Sending form reply formId='{}'", formId);
-            return runTurn(conversation, false, sessionId -> agent.reply(sessionId, formId, values));
+            log.info("Sending form reply formId='{}'", form.id());
+            return runTurn(conversation, false, sessionId -> agent.reply(sessionId, form.id(), values));
         } finally {
             conversation.lock.unlock();
         }
@@ -114,7 +103,7 @@ public class OpenCodeService {
 
                 turn.execute(sessionId);
                 Outcome outcome = agent.await(sessionId, baseline);
-                conversation.formId = outcome instanceof Outcome.Question question ? question.form().id() : null;
+                conversation.pendingForm = outcome instanceof Outcome.Question question ? question.form() : null;
 
                 log.info("OpenCode turn finished sessionId='{}' outcome={}",
                         sessionId, outcome.getClass().getSimpleName());
@@ -122,7 +111,7 @@ public class OpenCodeService {
             } catch (OpenCodeAgentClient.SessionNotFoundException e) {
                 conversation.sessionId = null;
                 conversation.baseline = null;
-                conversation.formId = null;
+                conversation.pendingForm = null;
                 if (!newTurn) {
                     // The question lived in the vanished session; a fresh session has nothing to answer.
                     throw new UserMessageException(NO_QUESTION);
@@ -151,9 +140,7 @@ public class OpenCodeService {
      * starts clean with nothing carried over from the previous session.
      */
     private void expireIfStale(Conversation conversation) {
-        boolean stale = conversation.lastUsed != 0
-                && clock.getAsLong() - conversation.lastUsed > SESSION_TTL_MS;
-        if (!stale) {
+        if (!conversation.isStale(clock.getAsLong())) {
             return;
         }
         log.info("OpenCode session '{}' expired — starting a new one", conversation.sessionId);
@@ -162,7 +149,7 @@ public class OpenCodeService {
         }
         conversation.sessionId = null;
         conversation.baseline = null;
-        conversation.formId = null;
+        conversation.pendingForm = null;
     }
 
     /** Ends a browser's conversation: forgets it and deletes its OpenCode session. */
@@ -182,28 +169,33 @@ public class OpenCodeService {
     }
 
     private void dismissPendingQuestion(Conversation conversation) {
-        String formId = conversation.formId;
-        if (formId == null) {
+        Form form = conversation.pendingForm;
+        if (form == null) {
             return;
         }
         if (conversation.sessionId != null) {
-            log.info("Dismissing the pending question formId='{}' for a new search", formId);
-            agent.cancelForm(conversation.sessionId, formId);
+            log.info("Dismissing the pending question formId='{}' for a new search", form.id());
+            agent.cancelForm(conversation.sessionId, form.id());
         }
-        conversation.formId = null;
+        conversation.pendingForm = null;
     }
 
     private Conversation conversation(String browserId) {
         return conversations.computeIfAbsent(browserId, id -> new Conversation());
     }
 
-    /** One browser's agent conversation; every field is guarded by {@link #lock}. */
+    /** One browser's agent conversation; every field but {@code pendingForm} is guarded by {@link #lock}. */
     private static final class Conversation {
         final ReentrantLock lock = new ReentrantLock(true);
         String sessionId;
         String baseline;
-        String formId;
-        long lastUsed;
+        /** Read without the lock by request threads, so it is volatile and written under the lock. */
+        volatile Form pendingForm;
+        volatile long lastUsed;
+
+        boolean isStale(long now) {
+            return lastUsed != 0 && now - lastUsed > SESSION_TTL_MS;
+        }
     }
 
     @FunctionalInterface

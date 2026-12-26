@@ -93,7 +93,6 @@ class SearchFlowComponentTest {
                         List.of(new Option("dev", "Developer")), true, false)));
         when(agent.createSession()).thenReturn("ses_1");
         when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0");
-        when(agent.form("ses_1", "form_1")).thenReturn(form);
         when(agent.await("ses_1", "msg_0"))
                 .thenReturn(new Outcome.Question(form))
                 .thenReturn(new Outcome.Answer("**Backend Engineer** - Acme"));
