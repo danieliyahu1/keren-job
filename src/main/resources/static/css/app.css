@@ -200,12 +200,6 @@ main {
     width: auto;
     color: var(--muted);
     font-size: 14px;
-    animation: pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.45; }
 }
 
 .response-body {
