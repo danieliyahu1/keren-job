@@ -134,6 +134,60 @@ class OpenCodeServiceTest {
     }
 
     @Test
+    @DisplayName("answering a question after the conversation expired is rejected")
+    void answeringAfterTheConversationExpiresIsRejected() {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0");
+        when(agent.await("ses_1", "msg_0")).thenReturn(new Outcome.Question(form("form_1")));
+
+        openCodeService.search(BROWSER, "find jobs");
+        now.addAndGet(THIRTY_ONE_MINUTES_MS);
+
+        assertThatThrownBy(() -> openCodeService.answer(BROWSER, Map.of("role", "dev")))
+                .isInstanceOf(UserMessageException.class)
+                .hasMessage("There is no question to answer.");
+
+        verify(agent).deleteSession("ses_1");
+        verify(agent, never()).reply(anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("an expired conversation starts a new session without the old baseline or form")
+    void expiredConversationStartsClean() {
+        when(agent.createSession()).thenReturn("ses_1", "ses_2");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0");
+        when(agent.await("ses_1", "msg_0")).thenReturn(new Outcome.Question(form("form_1")));
+        when(agent.latestAssistantMessageId("ses_2")).thenReturn(null);
+        when(agent.await("ses_2", null)).thenReturn(new Outcome.Answer("fresh"));
+
+        openCodeService.search(BROWSER, "first");
+        now.addAndGet(THIRTY_ONE_MINUTES_MS);
+
+        Outcome outcome = openCodeService.search(BROWSER, "second");
+
+        assertThat(outcome).isEqualTo(new Outcome.Answer("fresh"));
+        verify(agent).deleteSession("ses_1");
+        verify(agent).prompt("ses_2", "second");
+        verify(agent, never()).cancelForm(anyString(), anyString());
+        verify(agent, never()).await(eq("ses_2"), eq("msg_0"));
+    }
+
+    @Test
+    @DisplayName("a pending question is gone once the conversation expired")
+    void pendingFormIsNullAfterExpiry() {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        when(agent.await("ses_1", null)).thenReturn(new Outcome.Question(form("form_1")));
+
+        openCodeService.search(BROWSER, "find jobs");
+        now.addAndGet(THIRTY_ONE_MINUTES_MS);
+
+        assertThat(openCodeService.pendingForm(BROWSER)).isNull();
+        verify(agent).deleteSession("ses_1");
+        verify(agent, never()).form(anyString(), anyString());
+    }
+
+    @Test
     @DisplayName("a second search in the same browser waits for the first instead of failing")
     void secondSearchOnTheSameBrowserIsQueued() throws Exception {
         when(agent.createSession()).thenReturn("ses_1");

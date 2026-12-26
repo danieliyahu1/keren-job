@@ -49,6 +49,7 @@ public class OpenCodeService {
         Conversation conversation = conversation(browserId);
         conversation.lock.lock();
         try {
+            expireIfStale(conversation);
             dismissPendingQuestion(conversation);
             log.info("Sending prompt ({} chars): {}", query.length(), query);
             return runTurn(conversation, true, sessionId -> agent.prompt(sessionId, query));
@@ -65,6 +66,7 @@ public class OpenCodeService {
         }
         conversation.lock.lock();
         try {
+            expireIfStale(conversation);
             String formId = conversation.formId;
             if (formId == null || conversation.sessionId == null) {
                 return null;
@@ -80,6 +82,7 @@ public class OpenCodeService {
         Conversation conversation = conversation(browserId);
         conversation.lock.lock();
         try {
+            expireIfStale(conversation);
             String formId = conversation.formId;
             if (formId == null) {
                 throw new UserMessageException(NO_QUESTION);
@@ -125,17 +128,30 @@ public class OpenCodeService {
     }
 
     private String ensureSession(Conversation conversation) {
-        boolean stale = conversation.lastUsed != 0
-                && clock.getAsLong() - conversation.lastUsed > SESSION_TTL_MS;
-        if (stale && conversation.sessionId != null) {
-            log.info("OpenCode session '{}' expired — starting a new one", conversation.sessionId);
-            agent.deleteSession(conversation.sessionId);
-            conversation.sessionId = null;
-        }
         if (conversation.sessionId == null) {
             conversation.sessionId = agent.createSession();
         }
         return conversation.sessionId;
+    }
+
+    /**
+     * Ends an idle conversation before its next use: the old OpenCode session is
+     * deleted and everything that belonged to it is cleared, so the next turn
+     * starts clean with nothing carried over from the previous session.
+     */
+    private void expireIfStale(Conversation conversation) {
+        boolean stale = conversation.lastUsed != 0
+                && clock.getAsLong() - conversation.lastUsed > SESSION_TTL_MS;
+        if (!stale) {
+            return;
+        }
+        log.info("OpenCode session '{}' expired — starting a new one", conversation.sessionId);
+        if (conversation.sessionId != null) {
+            agent.deleteSession(conversation.sessionId);
+        }
+        conversation.sessionId = null;
+        conversation.baseline = null;
+        conversation.formId = null;
     }
 
     private void dismissPendingQuestion(Conversation conversation) {
