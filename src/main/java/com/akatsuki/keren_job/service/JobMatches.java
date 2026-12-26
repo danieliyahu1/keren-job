@@ -27,23 +27,31 @@ public record JobMatches(String message, List<JobMatches.Job> jobs) {
             return fallback;
         }
         try {
-            JsonNode root = JSON.readTree(answer);
-            JsonNode results = root.path("jobs");
-            if (!results.isArray() || results.isEmpty() || results.size() > 3) {
-                return fallback;
-            }
-            List<Job> cards = new ArrayList<>(results.size());
-            for (JsonNode item : results) {
-                Job job = readJob(item);
-                if (job == null) {
-                    return fallback;
-                }
-                cards.add(job);
-            }
-            return new JobMatches(text(root, "message"), List.copyOf(cards));
+            JobMatches matches = readMatches(JSON.readTree(answer));
+            return matches == null ? fallback : matches;
         } catch (JacksonException e) {
             return fallback;
         }
+    }
+
+    private static JobMatches readMatches(JsonNode root) {
+        JsonNode results = root.path("jobs");
+        if (!results.isArray() || results.size() > 3) {
+            return null;
+        }
+        String message = text(root, "message");
+        if (results.isEmpty() && message.isEmpty()) {
+            return null;
+        }
+        List<Job> cards = new ArrayList<>(results.size());
+        for (JsonNode item : results) {
+            Job job = readJob(item);
+            if (job == null) {
+                return null;
+            }
+            cards.add(job);
+        }
+        return new JobMatches(message, List.copyOf(cards));
     }
 
     private static Job readJob(JsonNode item) {
