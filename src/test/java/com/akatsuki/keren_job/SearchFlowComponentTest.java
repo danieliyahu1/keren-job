@@ -98,15 +98,17 @@ class SearchFlowComponentTest {
     void partialMatchesShowTheFirstThreeValidCards() throws Exception {
         String answer = searchWithAnswer("""
                 {"message":"Matches for you.","jobs":[
-                  {"title":"Invalid match","company":"Example","url":"/untrusted-destination"},
-                  {"title":"First valid","company":"Example","url":"https://hiremetech.com/job/101"},
-                  {"title":"Second valid","company":"Example","url":"https://hiremetech.com/job/102"},
+                  {"title":"Invalid match","company":"Example","url":"https://hiremetech.com.example.org/job/100"},
+                  {"title":"First valid","company":"Example","url":"http://www.hiremetech.com/job/eng-101_A"},
+                  {"title":"Second valid","company":"Example","url":"https://www.hiremetech.com/job/102"},
                   {"title":"Third valid","company":"Example","url":"https://hiremetech.com/job/103"},
                   {"title":"Fourth valid","company":"Example","url":"https://hiremetech.com/job/104"}
                 ]}
                 """, "Third valid");
-        assertThat(answer).containsSubsequence("Matches for you.", "First valid", "Second valid", "Third valid")
-                .doesNotContain("Invalid match", "Fourth valid", "/untrusted-destination", "{\"message\"");
+        assertThat(answer).containsSubsequence("Matches for you.", "First valid",
+                        "href=\"https://hiremetech.com/job/eng-101_A\"", "Second valid",
+                        "href=\"https://hiremetech.com/job/102\"", "Third valid")
+                .doesNotContain("Invalid match", "Fourth valid", "hiremetech.com.example.org", "{\"message\"");
     }
 
     @ParameterizedTest
