@@ -74,6 +74,44 @@ class SearchFlowComponentTest {
     }
 
     @Test
+    @DisplayName("structured matches appear as individual linked cards, with the tailor action below")
+    void structuredMatchesRenderCards() throws Exception {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.await("ses_1", null)).thenReturn(new Outcome.Answer("""
+                {"message":"Two matches for you.","jobs":[
+                  {"title":"Backend Engineer","company":"Acme & Co","location":"Tel Aviv",
+                   "workMode":"Hybrid","postedDate":"2026-12-26","url":"https://hiremetech.com/job/123",
+                   "why":"Java and Spring experience"},
+                  {"title":"Java Developer","company":"Example","url":"https://hiremetech.com/job/456"}
+                ]}
+                """));
+
+        MvcResult started = mockMvc.perform(post("/api/search").param("query", "backend"))
+                .andExpect(status().isOk()).andReturn();
+        String answer = awaitContent(pollUrl(started), "Two matches for you.");
+        assertThat(answer).containsSubsequence("Two matches for you.", "class=\"job-card\"", "Backend Engineer",
+                        "Acme &amp; Co", "Tel Aviv", "Hybrid", "Posted 2026-12-26", "Java and Spring experience",
+                        "href=\"https://hiremetech.com/job/123\"", "class=\"job-card\"", "Java Developer",
+                        "href=\"https://hiremetech.com/job/456\"", "Tailor my CV for this job")
+                .doesNotContain("{\"message\"");
+    }
+
+    @Test
+    @DisplayName("an invalid match stays escaped in the text bubble and does not become a link")
+    void invalidMatchFallsBackToPlainText() throws Exception {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.await("ses_1", null)).thenReturn(new Outcome.Answer("""
+                {"jobs":[{"title":"<b>Engineer</b>","company":"Acme","url":"/untrusted-destination"}]}
+                """));
+
+        MvcResult started = mockMvc.perform(post("/api/search").param("query", "backend"))
+                .andExpect(status().isOk()).andReturn();
+        String answer = awaitContent(pollUrl(started), "&lt;b&gt;Engineer&lt;/b&gt;");
+        assertThat(answer).contains("class=\"response-body\"", "&lt;b&gt;Engineer&lt;/b&gt;")
+                .doesNotContain("class=\"job-card\"", "href=\"/untrusted-destination\"");
+    }
+
+    @Test
     @DisplayName("a text-only agent question is not a job result and offers no CV tailoring")
     void textOnlyAnswerOffersNoTailoring() throws Exception {
         when(agent.createSession()).thenReturn("ses_1");
