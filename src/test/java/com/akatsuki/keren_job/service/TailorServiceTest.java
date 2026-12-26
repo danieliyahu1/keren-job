@@ -70,7 +70,7 @@ class TailorServiceTest {
     void rejectsBlankJob() {
         assertThatThrownBy(() -> service.tailor("cv", "  "))
                 .isInstanceOf(UserMessageException.class)
-                .hasMessage("Paste the job description.");
+                .hasMessage("No matched job was provided.");
 
         verifyNoInteractions(agent);
     }

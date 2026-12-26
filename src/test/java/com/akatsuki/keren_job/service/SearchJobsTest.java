@@ -130,6 +130,27 @@ class SearchJobsTest {
         assertThat(searchJobs.state(oldId)).isEmpty();
     }
 
+    @Test
+    @DisplayName("resolves the selected card only for its browser and only while the result is retained")
+    void matchedJobResolvesTheSelectedCard() throws Exception {
+        String id = startFinishedJob("""
+                {"jobs":[
+                  {"title":"First","company":"Acme","url":"https://hiremetech.com/job/123"},
+                  {"title":"Second","company":"Example","url":"https://hiremetech.com/job/456",
+                   "description":"Build Spring services."}
+                ]}
+                """);
+        assertThat(searchJobs.matchedJob("browser-1", id, 1))
+                .hasValueSatisfying(job -> assertThat(job.tailoringContext())
+                        .contains("Second at Example", "https://hiremetech.com/job/456", "Build Spring services."));
+        assertThat(searchJobs.matchedJob("browser-1", id, 0))
+                .hasValueSatisfying(job -> assertThat(job.tailoringContext()).contains("First at Acme"));
+        assertThat(searchJobs.matchedJob("browser-2", id, 1)).isEmpty();
+        assertThat(searchJobs.matchedJob("browser-1", id, 2)).isEmpty();
+        now.addAndGet(SearchJobs.RETENTION_MS + 1);
+        assertThat(searchJobs.matchedJob("browser-1", id, 1)).isEmpty();
+    }
+
     private String startFinishedJob(String query) throws Exception {
         when(openCodeService.search("browser-1", query)).thenReturn(new Outcome.Answer(query));
         String id = searchJobs.startSearch("browser-1", query);

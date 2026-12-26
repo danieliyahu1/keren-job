@@ -170,8 +170,8 @@ class SearchControllerTest {
         }
 
         @Test
-        @DisplayName("the response offers tailoring only when the answer has a job link")
-        void doneAnswerSetsHasJobsFromTheJobLink() throws Exception {
+        @DisplayName("legacy text stays plain and gets no structured job cards")
+        void doneAnswerPreservesLegacyText() throws Exception {
             String answer = "**Backend Engineer** - Acme\nhttps://hiremetech.com/job/123";
             when(searchJobs.state("job-1"))
                     .thenReturn(Optional.of(new SearchJobs.State.Done(new Outcome.Answer(answer))));
@@ -182,11 +182,11 @@ class SearchControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/response :: response"))
                     .andExpect(model().attribute("responseText", answer))
-                    .andExpect(model().attribute("hasJobs", true));
+                    .andExpect(model().attribute("jobs", List.of()));
             mockMvc.perform(get("/api/search/job-2"))
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/response :: response"))
-                    .andExpect(model().attribute("hasJobs", false));
+                    .andExpect(model().attribute("jobs", List.of()));
         }
 
         @Test

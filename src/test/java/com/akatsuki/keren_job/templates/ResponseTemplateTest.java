@@ -1,8 +1,10 @@
 package com.akatsuki.keren_job.templates;
 
+import com.akatsuki.keren_job.service.JobMatches;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -11,12 +13,15 @@ import java.util.Map;
  */
 class ResponseTemplateTest {
 
+    private static final JobMatches.Job MATCH = new JobMatches.Job("Backend Engineer", "Acme", "", "", "",
+            "https://hiremetech.com/job/123", "", "");
+
     @Test
     @DisplayName("the answer fragment shows the answer and offers CV tailoring for that job")
     void rendersTheAnswerAndTheTailorAction() {
         Templates.assertContains("fragments/response",
-                Map.of("responseText", "**Backend Engineer** - Acme", "hasJobs", true),
-                "**Backend Engineer** - Acme",
+                Map.of("responseText", "", "jobs", List.of(MATCH), "searchId", "search-1"),
+                "Backend Engineer",
                 "Tailor my CV for this job",
                 "hx-post=\"/api/tailor\"",
                 "hx-encoding=\"multipart/form-data\"",
@@ -24,25 +29,25 @@ class ResponseTemplateTest {
                 "hx-indicator=\"#tailoring\"",
                 "name=\"cvFile\"",
                 "accept=\"application/pdf,.pdf\"",
-                "name=\"job\"");
+                "name=\"searchId\" value=\"search-1\"",
+                "name=\"matchIndex\" value=\"0\"");
     }
 
     @Test
-    @DisplayName("the CV file input and the job description textarea are each associated with their label")
-    void tailorFieldsAreAssociatedWithTheirLabels() {
-        Templates.assertContains("fragments/response",
-                Map.of("responseText", "answer", "hasJobs", true),
-                "<label class=\"tailor-file\" for=\"cvFile\">",
-                "<input id=\"cvFile\"",
-                "<label class=\"tailor-file\" for=\"job\">",
-                "<textarea id=\"job\"");
+    @DisplayName("the CV file input has a label and there is no job-description field")
+    void uploadHasALabelAndNoJobDescription() {
+        String html = Templates.render("fragments/response",
+                Map.of("responseText", "", "jobs", List.of(MATCH), "searchId", "search-1"));
+        org.assertj.core.api.Assertions.assertThat(html)
+                .containsSubsequence("<label class=\"tailor-file\">", "CV (PDF)", "name=\"cvFile\"", "</label>")
+                .doesNotContain("<textarea", "name=\"job\"");
     }
 
     @Test
     @DisplayName("an answer with no job hides the tailor action")
     void answerWithoutJobsHidesTheTailorAction() {
         String html = Templates.render("fragments/response",
-                Map.of("responseText", "Which location?", "hasJobs", false));
+                Map.of("responseText", "Which location?", "jobs", List.of()));
 
         org.assertj.core.api.Assertions.assertThat(html)
                 .contains("Which location?")

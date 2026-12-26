@@ -1,7 +1,9 @@
 package com.akatsuki.keren_job.controller;
 
+import com.akatsuki.keren_job.service.SearchJobs;
 import com.akatsuki.keren_job.service.TailorService;
 import com.akatsuki.keren_job.service.UserMessageException;
+import jakarta.servlet.http.HttpSession;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -20,23 +22,27 @@ import java.util.Locale;
 class TailorController {
 
     private final TailorService tailorService;
+    private final SearchJobs searchJobs;
 
-    TailorController(TailorService tailorService) {
+    TailorController(TailorService tailorService, SearchJobs searchJobs) {
         this.tailorService = tailorService;
+        this.searchJobs = searchJobs;
     }
 
     @PostMapping("/api/tailor")
     String tailor(@RequestParam(value = "cvFile", required = false) MultipartFile cvFile,
-                  @RequestParam(value = "job", required = false) String job,
-                  Model model) {
+                  @RequestParam(value = "searchId", required = false) String searchId,
+                  @RequestParam(value = "matchIndex", defaultValue = "-1") int matchIndex,
+                  HttpSession session, Model model) {
         try {
             String cv = readPdf(cvFile);
             if (cv.isBlank()) {
                 throw new UserMessageException("This PDF has no text. Upload a text-based PDF.");
             }
-            log.info("Tailor requested: cvLength={} jobLength={}",
-                    cv.length(), job == null ? 0 : job.length());
-            model.addAttribute("responseText", tailorService.tailor(cv, job));
+            var job = searchJobs.matchedJob(session.getId(), searchId, matchIndex)
+                    .orElseThrow(() -> new UserMessageException("This match is no longer available. Search again to tailor your CV."));
+            log.info("Tailor requested: cvLength={}", cv.length());
+            model.addAttribute("responseText", tailorService.tailor(cv, job.tailoringContext()));
             return "fragments/tailored :: tailored";
         } catch (UserMessageException e) {
             model.addAttribute("message", e.getMessage());

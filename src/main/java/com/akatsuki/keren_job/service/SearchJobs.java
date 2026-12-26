@@ -36,8 +36,13 @@ public class SearchJobs {
     }
 
     private static final class Job {
+        final String browserId;
         volatile State state = new State.Running();
         volatile long finishedAt;
+
+        Job(String browserId) {
+            this.browserId = browserId;
+        }
     }
 
     private final OpenCodeService openCodeService;
@@ -57,12 +62,12 @@ public class SearchJobs {
 
     /** Starts a search for the browser and returns the id the caller polls with. */
     public String startSearch(String browserId, String query) {
-        return start(() -> openCodeService.search(browserId, query));
+        return start(browserId, () -> openCodeService.search(browserId, query));
     }
 
     /** Starts the turn that answers the agent's question and returns the id to poll with. */
     public String startAnswer(String browserId, Map<String, Object> values) {
-        return start(() -> openCodeService.answer(browserId, values));
+        return start(browserId, () -> openCodeService.answer(browserId, values));
     }
 
     /** The job's current state, or empty when the id is unknown or its result has expired. */
@@ -74,10 +79,24 @@ public class SearchJobs {
         return Optional.of(job.state);
     }
 
-    private String start(Supplier<Outcome> turn) {
+    /** Looks up the selected card in the requesting browser's retained result. */
+    public Optional<JobMatches.Job> matchedJob(String browserId, String searchId, int matchIndex) {
+        if (searchId == null || matchIndex < 0) {
+            return Optional.empty();
+        }
+        Job job = jobs.get(searchId);
+        if (job == null || !job.browserId.equals(browserId) || expired(job)
+                || !(job.state instanceof State.Done done) || !(done.outcome() instanceof Outcome.Answer answer)) {
+            return Optional.empty();
+        }
+        var matches = JobMatches.fromAnswer(answer.text()).jobs();
+        return matchIndex < matches.size() ? Optional.of(matches.get(matchIndex)) : Optional.empty();
+    }
+
+    private String start(String browserId, Supplier<Outcome> turn) {
         purgeExpired();
         String id = UUID.randomUUID().toString();
-        Job job = new Job();
+        Job job = new Job(browserId);
         jobs.put(id, job);
         log.info("Search job '{}' started", id);
         executor.execute(() -> run(id, job, turn));
