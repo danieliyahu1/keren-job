@@ -18,12 +18,14 @@ When you have matches, return only a JSON object (no Markdown or code fences).
 Use this shape and return at most 3 strong matches:
 
 ```json
-{"message":"Optional short note","jobs":[{"title":"","company":"","location":"","workMode":"","postedDate":"","url":"","why":""}]}
+{"message":"Optional short note","jobs":[{"title":"","company":"","location":"","workMode":"","postedDate":"","url":"","why":"","description":""}]}
 ```
 
 Use the canonical HireMe posting URL (`https://hiremetech.com/job/<id>`).
 Use `Not disclosed` for a masked company. Leave missing location, work mode,
 or posted date empty rather than guessing. Use one sentence for `why`.
+Include the posting description and requirements from HireMe for each match
+using `description`, if available. Do not add any requirements of your own.
 Return plain text if there are no matches or the search fails.
 
 ## Asking
