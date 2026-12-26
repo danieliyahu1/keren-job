@@ -19,6 +19,8 @@ import java.util.function.Supplier;
 /**
  * Runs each search turn off the request thread and remembers its state for a
  * while, so the browser can poll a short request until the outcome is ready.
+ * A running job never expires; a finished job is kept for {@link #RETENTION_MS}
+ * from the moment it finished.
  */
 @Slf4j
 @Service
@@ -34,12 +36,8 @@ public class SearchJobs {
     }
 
     private static final class Job {
-        final long startedAt;
         volatile State state = new State.Running();
-
-        Job(long startedAt) {
-            this.startedAt = startedAt;
-        }
+        volatile long finishedAt;
     }
 
     private final OpenCodeService openCodeService;
@@ -79,7 +77,7 @@ public class SearchJobs {
     private String start(Supplier<Outcome> turn) {
         purgeExpired();
         String id = UUID.randomUUID().toString();
-        Job job = new Job(clock.getAsLong());
+        Job job = new Job();
         jobs.put(id, job);
         log.info("Search job '{}' started", id);
         executor.execute(() -> run(id, job, turn));
@@ -92,11 +90,14 @@ public class SearchJobs {
         } catch (Throwable error) {
             log.warn("Search job '{}' failed: {}", id, error.getMessage());
             job.state = new State.Failed(error);
+        } finally {
+            job.finishedAt = clock.getAsLong();
         }
     }
 
     private boolean expired(Job job) {
-        return clock.getAsLong() - job.startedAt > RETENTION_MS;
+        long finishedAt = job.finishedAt;
+        return finishedAt != 0 && clock.getAsLong() - finishedAt > RETENTION_MS;
     }
 
     private void purgeExpired() {

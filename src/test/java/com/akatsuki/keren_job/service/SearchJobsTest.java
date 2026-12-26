@@ -37,23 +37,6 @@ class SearchJobsTest {
     }
 
     @Test
-    @DisplayName("a started search reports Running, then holds the answer")
-    void startedSearchReportsRunningThenDone() throws Exception {
-        CountDownLatch release = new CountDownLatch(1);
-        when(openCodeService.search("browser-1", "backend")).thenAnswer(invocation -> {
-            release.await(5, TimeUnit.SECONDS);
-            return new Outcome.Answer("matches");
-        });
-
-        String id = searchJobs.startSearch("browser-1", "backend");
-
-        assertThat(searchJobs.state(id)).contains(new State.Running());
-
-        release.countDown();
-        awaitState(id, new State.Done(new Outcome.Answer("matches")));
-    }
-
-    @Test
     @DisplayName("a failed search holds its error")
     void failedSearchHoldsError() throws Exception {
         when(openCodeService.search("browser-1", "backend"))
@@ -75,6 +58,48 @@ class SearchJobsTest {
         String id = searchJobs.startAnswer("browser-1", java.util.Map.of("role", "dev"));
 
         awaitState(id, new State.Done(new Outcome.Answer("here are jobs")));
+    }
+
+    @Test
+    @DisplayName("a running search does not expire while it is still going")
+    void runningSearchDoesNotExpire() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        String id = startSlowJob(release);
+
+        now.addAndGet(SearchJobs.RETENTION_MS + 1);
+        assertThat(searchJobs.state(id)).contains(new State.Running());
+
+        release.countDown();
+        awaitState(id, slowDone());
+    }
+
+    @Test
+    @DisplayName("the retention window starts when the result arrives, not when the search starts")
+    void retentionStartsWhenTheResultArrives() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        String id = startSlowJob(release);
+
+        now.addAndGet(SearchJobs.RETENTION_MS * 9 / 10);
+        release.countDown();
+        awaitState(id, slowDone());
+
+        now.addAndGet(SearchJobs.RETENTION_MS * 9 / 10);
+        assertThat(searchJobs.state(id)).contains(slowDone());
+
+        now.addAndGet(SearchJobs.RETENTION_MS / 10 + 1);
+        assertThat(searchJobs.state(id)).isEmpty();
+    }
+
+    private String startSlowJob(CountDownLatch release) {
+        when(openCodeService.search("browser-1", "slow")).thenAnswer(invocation -> {
+            release.await(5, TimeUnit.SECONDS);
+            return new Outcome.Answer("slow result");
+        });
+        return searchJobs.startSearch("browser-1", "slow");
+    }
+
+    private static State slowDone() {
+        return new State.Done(new Outcome.Answer("slow result"));
     }
 
     @Test
