@@ -44,4 +44,16 @@ class ResponseTemplateTest {
                 "<label class=\"tailor-file\" for=\"job\">",
                 "<textarea id=\"job\"");
     }
+
+    @Test
+    @DisplayName("a tailored CV is shown without offering the tailor form again")
+    void tailoredCvShowsOnlyTheText() {
+        String html = Templates.render("fragments/tailored",
+                Map.of("responseText", "**Tailored CV** - Backend Engineer"));
+
+        org.assertj.core.api.Assertions.assertThat(html)
+                .contains("**Tailored CV** - Backend Engineer")
+                .doesNotContain("Tailor my CV for this job")
+                .doesNotContain("hx-post=\"/api/tailor\"");
+    }
 }

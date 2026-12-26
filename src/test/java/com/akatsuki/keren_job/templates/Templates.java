@@ -18,10 +18,14 @@ final class Templates {
 
     /** Renders the template and asserts that the HTML contains every fragment. */
     static void assertContains(String template, Map<String, Object> variables, String... fragments) {
+        assertThat(render(template, variables)).contains(fragments);
+    }
+
+    /** Renders the template with the given variables and returns the HTML. */
+    static String render(String template, Map<String, Object> variables) {
         Context context = new Context();
         variables.forEach(context::setVariable);
-        String html = ENGINE.process(template, context);
-        assertThat(html).contains(fragments);
+        return ENGINE.process(template, context);
     }
 
     private static SpringTemplateEngine engine() {
