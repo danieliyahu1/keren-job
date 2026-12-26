@@ -213,6 +213,63 @@ main {
     font-weight: 600;
 }
 
+/* --------------------------------------------------------------- job cards */
+.job-cards {
+    display: grid;
+    gap: 10px;
+    width: min(100%, 42rem);
+}
+
+.job-card {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow-wrap: anywhere;
+}
+
+.job-card h2,
+.job-card p {
+    margin: 0;
+}
+
+.job-card h2 {
+    font-size: 1.05rem;
+    line-height: 1.3;
+}
+
+.job-company {
+    font-weight: 600;
+}
+
+.job-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.job-meta li {
+    padding: 2px 8px;
+    border-radius: 8px;
+    background: var(--surface-alt);
+}
+
+.job-card a {
+    justify-self: start;
+    color: var(--brand-press);
+    font-weight: 600;
+    text-underline-offset: 3px;
+}
+
 /* ------------------------------------------------------------- empty state */
 .empty-state {
     flex: 1;
