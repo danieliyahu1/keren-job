@@ -7,6 +7,8 @@ import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Option;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -76,19 +78,14 @@ class SearchFlowComponentTest {
     @Test
     @DisplayName("structured matches appear as individual linked cards, with the tailor action below")
     void structuredMatchesRenderCards() throws Exception {
-        when(agent.createSession()).thenReturn("ses_1");
-        when(agent.await("ses_1", null)).thenReturn(new Outcome.Answer("""
+        String answer = searchWithAnswer("""
                 {"message":"Two matches for you.","jobs":[
                   {"title":"Backend Engineer","company":"Acme & Co","location":"Tel Aviv",
                    "workMode":"Hybrid","postedDate":"2026-12-26","url":"https://hiremetech.com/job/123",
                    "why":"Java and Spring experience"},
                   {"title":"Java Developer","company":"Example","url":"https://hiremetech.com/job/456"}
                 ]}
-                """));
-
-        MvcResult started = mockMvc.perform(post("/api/search").param("query", "backend"))
-                .andExpect(status().isOk()).andReturn();
-        String answer = awaitContent(pollUrl(started), "Two matches for you.");
+                """, "Two matches for you.");
         assertThat(answer).containsSubsequence("Two matches for you.", "class=\"job-card\"", "Backend Engineer",
                         "Acme &amp; Co", "Tel Aviv", "Hybrid", "Posted 2026-12-26", "Java and Spring experience",
                         "href=\"https://hiremetech.com/job/123\"", "class=\"job-card\"", "Java Developer",
@@ -99,34 +96,24 @@ class SearchFlowComponentTest {
     @Test
     @DisplayName("an invalid match stays escaped in the text bubble and does not become a link")
     void invalidMatchFallsBackToPlainText() throws Exception {
-        when(agent.createSession()).thenReturn("ses_1");
-        when(agent.await("ses_1", null)).thenReturn(new Outcome.Answer("""
+        String answer = searchWithAnswer("""
                 {"jobs":[{"title":"<b>Engineer</b>","company":"Acme","url":"/untrusted-destination"}]}
-                """));
-
-        MvcResult started = mockMvc.perform(post("/api/search").param("query", "backend"))
-                .andExpect(status().isOk()).andReturn();
-        String answer = awaitContent(pollUrl(started), "&lt;b&gt;Engineer&lt;/b&gt;");
+                """, "&lt;b&gt;Engineer&lt;/b&gt;");
         assertThat(answer).contains("class=\"response-body\"", "&lt;b&gt;Engineer&lt;/b&gt;")
                 .doesNotContain("class=\"job-card\"", "href=\"/untrusted-destination\"");
     }
 
-    @Test
-    @DisplayName("a text-only agent question is not a job result and offers no CV tailoring")
-    void textOnlyAnswerOffersNoTailoring() throws Exception {
-        when(agent.createSession()).thenReturn("ses_1");
-        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
-        when(agent.await("ses_1", null))
-                .thenReturn(new Outcome.Answer("Which location are you looking for?\n\n1. **Remote**"));
-
-        MvcResult started = mockMvc.perform(post("/api/search").param("query", "junior product manager"))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String answer = awaitContent(pollUrl(started), "Which location are you looking for?");
+    @ParameterizedTest
+    @CsvSource(value = {
+            "Which location are you looking for? | Which location are you looking for?",
+            "{\"message\":\"No jobs found today.\",\"jobs\":[]} | No jobs found today."
+    }, delimiter = '|')
+    @DisplayName("plain replies and empty structured results show only a text bubble")
+    void answersWithoutJobsOfferNoTailoring(String agentAnswer, String message) throws Exception {
+        String answer = searchWithAnswer(agentAnswer, message);
         assertThat(answer)
-                .doesNotContain("Tailor my CV for this job")
-                .doesNotContain("hx-post=\"/api/tailor\"");
+                .contains("class=\"response-body\">" + message + "</div>")
+                .doesNotContain("class=\"job-card\"", "Tailor my CV for this job", "hx-post=\"/api/tailor\"");
     }
 
     @Test
@@ -183,6 +170,13 @@ class SearchFlowComponentTest {
         mockMvc.perform(get("/api/search/does-not-exist"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("This search is no longer available. Please try again.")));
+    }
+
+    private String searchWithAnswer(String agentAnswer, String expected) throws Exception {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.await("ses_1", null)).thenReturn(new Outcome.Answer(agentAnswer));
+        return awaitContent(pollUrl(mockMvc.perform(post("/api/search").param("query", "backend"))
+                .andExpect(status().isOk()).andReturn()), expected);
     }
 
     private static String pollUrl(MvcResult result) throws Exception {
