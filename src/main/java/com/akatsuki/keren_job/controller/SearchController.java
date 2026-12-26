@@ -82,7 +82,7 @@ class SearchController {
                 JobMatches matches = JobMatches.fromAnswer(answer.text());
                 model.addAttribute("responseText", matches.message());
                 model.addAttribute("jobs", matches.jobs());
-                model.addAttribute("hasJobs", !matches.jobs().isEmpty() || JobLinks.hasJob(answer.text()));
+                model.addAttribute("hasJobs", !matches.jobs().isEmpty() || JobLinks.hasJob(matches.message()));
                 yield "fragments/response :: response";
             }
             case Outcome.Question question -> {
