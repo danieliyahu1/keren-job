@@ -69,7 +69,8 @@ class SearchFlowComponentTest {
                 .andExpect(content().string(containsString("hx-get=\"" + pollUrl + "\"")));
 
         release.countDown();
-        awaitContent(pollUrl, "Acme");
+        String answer = awaitContent(pollUrl, "Acme");
+        assertThat(answer).contains("Tailor my CV for this job");
     }
 
     @Test
@@ -117,7 +118,7 @@ class SearchFlowComponentTest {
 
         String answerPoll = pollUrl(answered);
         assertThat(answerPoll).isNotEqualTo(questionPoll);
-        awaitContent(answerPoll, "Acme");
+        assertThat(awaitContent(answerPoll, "Acme")).contains("Tailor my CV for this job");
         verify(agent).reply("ses_1", "form_1", Map.of("role", "dev"));
     }
 

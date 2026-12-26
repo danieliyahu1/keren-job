@@ -1,0 +1,29 @@
+package com.akatsuki.keren_job.templates;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+/**
+ * Renders the answer fragment, so the CV tailor action that lives under an
+ * answer is checked where the user sees it.
+ */
+class ResponseTemplateTest {
+
+    @Test
+    @DisplayName("the answer fragment shows the answer and offers CV tailoring for that job")
+    void rendersTheAnswerAndTheTailorAction() {
+        Templates.assertContains("fragments/response",
+                Map.of("responseText", "**Backend Engineer** - Acme"),
+                "**Backend Engineer** - Acme",
+                "Tailor my CV for this job",
+                "hx-post=\"/api/tailor\"",
+                "hx-encoding=\"multipart/form-data\"",
+                "hx-target=\"#conversation\"",
+                "hx-indicator=\"#tailoring\"",
+                "name=\"cvFile\"",
+                "accept=\"application/pdf,.pdf\"",
+                "name=\"job\"");
+    }
+}

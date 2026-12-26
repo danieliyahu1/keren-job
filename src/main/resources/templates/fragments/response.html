@@ -1,5 +1,22 @@
 <div th:fragment="response" class="turn turn-assistant">
-    <div class="bubble">
-        <div class="response-body" th:text="${responseText}"></div>
+    <div class="turn-content">
+        <div class="bubble">
+            <div class="response-body" th:text="${responseText}"></div>
+        </div>
+        <details class="tailor">
+            <summary>Tailor my CV for this job</summary>
+            <form hx-post="/api/tailor"
+                  hx-encoding="multipart/form-data"
+                  hx-target="#conversation"
+                  hx-swap="beforeend"
+                  hx-indicator="#tailoring">
+                <label class="tailor-file">
+                    <span>CV (PDF)</span>
+                    <input type="file" name="cvFile" accept="application/pdf,.pdf" required>
+                </label>
+                <textarea name="job" rows="4" placeholder="Paste the job description" required></textarea>
+                <button type="submit">Tailor</button>
+            </form>
+        </details>
     </div>
 </div>

@@ -12,6 +12,7 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -86,15 +87,12 @@ class HomeControllerTest {
     }
 
     @Test
-    @DisplayName("GET / renders the CV tailor form as a multipart upload")
-    void getIndexRendersCvTailorForm() throws Exception {
-        assertIndexContains(
-                "hx-post=\"/api/tailor\"",
-                "hx-encoding=\"multipart/form-data\"",
-                "name=\"cvFile\"",
-                "accept=\"application/pdf,.pdf\"",
-                "name=\"job\"",
-                "id=\"tailoring\"");
+    @DisplayName("GET / leaves CV tailoring out of the home page, so the search box is the only offer")
+    void getIndexDoesNotRenderCvTailorForm() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("hx-post=\"/api/tailor\""))))
+                .andExpect(content().string(containsString("id=\"tailoring\"")));
     }
 
     @Test
