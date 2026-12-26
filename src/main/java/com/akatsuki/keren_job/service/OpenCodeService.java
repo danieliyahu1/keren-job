@@ -83,7 +83,10 @@ public class OpenCodeService {
 
     /** Replies to the agent's pending form and waits for the next answer or question. */
     public Outcome answer(String browserId, Map<String, Object> values) {
-        Conversation conversation = conversation(browserId);
+        Conversation conversation = conversations.get(browserId);
+        if (conversation == null) {
+            throw new UserMessageException(NO_QUESTION);
+        }
         conversation.lock.lock();
         try {
             expireIfStale(conversation);
@@ -160,6 +163,22 @@ public class OpenCodeService {
         conversation.sessionId = null;
         conversation.baseline = null;
         conversation.formId = null;
+    }
+
+    /** Ends a browser's conversation: forgets it and deletes its OpenCode session. */
+    public void close(String browserId) {
+        Conversation conversation = conversations.remove(browserId);
+        if (conversation == null) {
+            return;
+        }
+        conversation.lock.lock();
+        try {
+            if (conversation.sessionId != null) {
+                agent.deleteSession(conversation.sessionId);
+            }
+        } finally {
+            conversation.lock.unlock();
+        }
     }
 
     private void dismissPendingQuestion(Conversation conversation) {

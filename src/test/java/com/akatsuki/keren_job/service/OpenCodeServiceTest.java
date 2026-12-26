@@ -353,6 +353,34 @@ class OpenCodeServiceTest {
     }
 
     @Test
+    @DisplayName("closing a browser conversation deletes its OpenCode session and forgets the pending form")
+    void closeDeletesSessionAndForgetsConversation() {
+        when(agent.createSession()).thenReturn("ses_1", "ses_2");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        when(agent.await("ses_1", null)).thenReturn(new Outcome.Question(form("form_1")));
+        when(agent.latestAssistantMessageId("ses_2")).thenReturn(null);
+        when(agent.await("ses_2", null)).thenReturn(new Outcome.Answer("fresh"));
+
+        openCodeService.search(BROWSER, "find jobs");
+        openCodeService.close(BROWSER);
+
+        verify(agent).deleteSession("ses_1");
+        assertThat(openCodeService.pendingForm(BROWSER)).isNull();
+
+        Outcome outcome = openCodeService.search(BROWSER, "next");
+        assertThat(outcome).isEqualTo(new Outcome.Answer("fresh"));
+        verify(agent).prompt("ses_2", "next");
+    }
+
+    @Test
+    @DisplayName("closing an unknown browser is harmless")
+    void closeUnknownBrowserIsHarmless() {
+        openCodeService.close("nobody");
+
+        verifyNoInteractions(agent);
+    }
+
+    @Test
     @DisplayName("search throws IllegalArgumentException when the query is blank")
     void searchThrowsOnBlankQuery() {
         assertThatThrownBy(() -> openCodeService.search(BROWSER, "  "))
