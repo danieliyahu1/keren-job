@@ -13,6 +13,8 @@ import java.util.regex.Pattern;
 /** Converts the agent's structured answer into cards, or preserves the original text. */
 public record JobMatches(String message, List<JobMatches.Job> jobs) {
 
+    private static final int MAX_CARDS = 3;
+    private static final String NO_DISPLAYABLE_MATCHES = "No job matches could be displayed. Try searching again.";
     private static final ObjectMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     private static final Pattern POSTING = Pattern.compile("https://hiremetech\\.com/job/[0-9]+");
@@ -27,31 +29,36 @@ public record JobMatches(String message, List<JobMatches.Job> jobs) {
             return fallback;
         }
         try {
-            JobMatches matches = readMatches(JSON.readTree(answer));
-            return matches == null ? fallback : matches;
+            return readMatches(JSON.readTree(answer));
         } catch (JacksonException e) {
             return fallback;
         }
     }
 
     private static JobMatches readMatches(JsonNode root) {
-        JsonNode results = root.path("jobs");
-        if (!results.isArray() || results.size() > 3) {
-            return null;
-        }
         String message = text(root, "message");
-        if (results.isEmpty() && message.isEmpty()) {
-            return null;
+        List<Job> cards = readCards(root.path("jobs"));
+        if (message.isEmpty() && cards.isEmpty()) {
+            message = NO_DISPLAYABLE_MATCHES;
         }
-        List<Job> cards = new ArrayList<>(results.size());
+        return new JobMatches(message, cards);
+    }
+
+    private static List<Job> readCards(JsonNode results) {
+        if (!results.isArray()) {
+            return List.of();
+        }
+        List<Job> cards = new ArrayList<>(MAX_CARDS);
         for (JsonNode item : results) {
             Job job = readJob(item);
-            if (job == null) {
-                return null;
+            if (job != null) {
+                cards.add(job);
+                if (cards.size() == MAX_CARDS) {
+                    break;
+                }
             }
-            cards.add(job);
         }
-        return new JobMatches(message, List.copyOf(cards));
+        return List.copyOf(cards);
     }
 
     private static Job readJob(JsonNode item) {
