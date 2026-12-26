@@ -94,21 +94,31 @@ class SearchFlowComponentTest {
     }
 
     @Test
-    @DisplayName("an invalid match stays escaped in the text bubble and does not become a link")
-    void invalidMatchFallsBackToPlainText() throws Exception {
+    @DisplayName("valid matches survive bad entries and cards are capped at three")
+    void partialMatchesShowTheFirstThreeValidCards() throws Exception {
         String answer = searchWithAnswer("""
-                {"jobs":[{"title":"<b>Engineer</b>","company":"Acme","url":"/untrusted-destination"}]}
-                """, "&lt;b&gt;Engineer&lt;/b&gt;");
-        assertThat(answer).contains("class=\"response-body\"", "&lt;b&gt;Engineer&lt;/b&gt;")
-                .doesNotContain("class=\"job-card\"", "href=\"/untrusted-destination\"");
+                {"message":"Matches for you.","jobs":[
+                  {"title":"Invalid match","company":"Example","url":"/untrusted-destination"},
+                  {"title":"First valid","company":"Example","url":"https://hiremetech.com/job/101"},
+                  {"title":"Second valid","company":"Example","url":"https://hiremetech.com/job/102"},
+                  {"title":"Third valid","company":"Example","url":"https://hiremetech.com/job/103"},
+                  {"title":"Fourth valid","company":"Example","url":"https://hiremetech.com/job/104"}
+                ]}
+                """, "Third valid");
+        assertThat(answer).containsSubsequence("Matches for you.", "First valid", "Second valid", "Third valid")
+                .doesNotContain("Invalid match", "Fourth valid", "/untrusted-destination", "{\"message\"");
     }
 
     @ParameterizedTest
     @CsvSource(value = {
             "Which location are you looking for? | Which location are you looking for?",
-            "{\"message\":\"No jobs found today.\",\"jobs\":[]} | No jobs found today."
+            "{\"message\":\"No jobs found today.\",\"jobs\":[]} | No jobs found today.",
+            "{\"message\":\"No jobs found today.\"} | No jobs found today.",
+            "{\"message\":\"No jobs found today.\",\"jobs\":null} | No jobs found today.",
+            "{\"jobs\":[{\"url\":\"https://hiremetech.com/job/123\"}]} | No job matches could be displayed. Try searching again.",
+            "{incomplete <b>markup</b> | {incomplete &lt;b&gt;markup&lt;/b&gt;"
     }, delimiter = '|')
-    @DisplayName("plain replies and empty structured results show only a text bubble")
+    @DisplayName("replies without displayable jobs fall back to an escaped text bubble")
     void answersWithoutJobsOfferNoTailoring(String agentAnswer, String message) throws Exception {
         String answer = searchWithAnswer(agentAnswer, message);
         assertThat(answer)
