@@ -14,12 +14,17 @@ search request, even if it is only a job title, a city, or a stack.
 
 ## Answer
 
-Return at most 3 strong matches. For each one:
+When you have matches, return only a JSON object (no Markdown or code fences).
+Use this shape and return at most 3 strong matches:
 
-**Title** - Company
-Location - Work mode - Posted date
-Link
-Why it matches: <one sentence>
+```json
+{"message":"Optional short note","jobs":[{"title":"","company":"","location":"","workMode":"","postedDate":"","url":"","why":""}]}
+```
+
+Use the canonical HireMe posting URL (`https://hiremetech.com/job/<id>`).
+Use `Not disclosed` for a masked company. Leave missing location, work mode,
+or posted date empty rather than guessing. Use one sentence for `why`.
+Return plain text if there are no matches or the search fails.
 
 ## Asking
 

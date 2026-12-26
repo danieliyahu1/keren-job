@@ -1,7 +1,20 @@
 <div th:fragment="response" class="turn turn-assistant">
     <div class="turn-content">
-        <div class="bubble">
+        <div class="bubble" th:if="${!#strings.isEmpty(responseText)}">
             <div class="response-body" th:text="${responseText}"></div>
+        </div>
+        <div class="job-cards" th:if="${!#lists.isEmpty(jobs)}" aria-label="Job matches" role="list">
+            <div class="job-card" th:each="job : ${jobs}" role="listitem">
+                <h2 th:text="${job.title}"></h2>
+                <p class="job-company" th:text="${job.company}"></p>
+                <ul class="job-meta" th:if="${!#strings.isEmpty(job.location) or !#strings.isEmpty(job.workMode) or !#strings.isEmpty(job.postedDate)}">
+                    <li th:if="${!#strings.isEmpty(job.location)}" th:text="${job.location}"></li>
+                    <li th:if="${!#strings.isEmpty(job.workMode)}" th:text="${job.workMode}"></li>
+                    <li th:if="${!#strings.isEmpty(job.postedDate)}" th:text="|Posted ${job.postedDate}|"></li>
+                </ul>
+                <p th:if="${!#strings.isEmpty(job.why)}"><strong>Why it matches:</strong> <span th:text="${job.why}"></span></p>
+                <a th:href="${job.url}" th:attr="aria-label=|View posting: ${job.title}|">View posting</a>
+            </div>
         </div>
         <details class="tailor" th:if="${hasJobs}">
             <summary>Tailor my CV for this job</summary>
