@@ -3,7 +3,7 @@
         <div class="bubble">
             <div class="response-body" th:text="${responseText}"></div>
         </div>
-        <details class="tailor">
+        <details class="tailor" th:if="${hasJobs}">
             <summary>Tailor my CV for this job</summary>
             <form hx-post="/api/tailor"
                   hx-encoding="multipart/form-data"

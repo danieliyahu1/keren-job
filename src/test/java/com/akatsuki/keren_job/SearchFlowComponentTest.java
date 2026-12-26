@@ -55,7 +55,7 @@ class SearchFlowComponentTest {
         when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
         when(agent.await("ses_1", null)).thenAnswer(invocation -> {
             release.await(5, TimeUnit.SECONDS);
-            return new Outcome.Answer("**Backend Engineer** - Acme");
+            return new Outcome.Answer("**Backend Engineer** - Acme\nhttps://hiremetech.com/job/123");
         });
 
         MvcResult started = mockMvc.perform(post("/api/search").param("query", "backend"))
@@ -71,6 +71,24 @@ class SearchFlowComponentTest {
         release.countDown();
         String answer = awaitContent(pollUrl, "Acme");
         assertThat(answer).contains("Tailor my CV for this job");
+    }
+
+    @Test
+    @DisplayName("a text-only agent question is not a job result and offers no CV tailoring")
+    void textOnlyAnswerOffersNoTailoring() throws Exception {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        when(agent.await("ses_1", null))
+                .thenReturn(new Outcome.Answer("Which location are you looking for?\n\n1. **Remote**"));
+
+        MvcResult started = mockMvc.perform(post("/api/search").param("query", "junior product manager"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String answer = awaitContent(pollUrl(started), "Which location are you looking for?");
+        assertThat(answer)
+                .doesNotContain("Tailor my CV for this job")
+                .doesNotContain("hx-post=\"/api/tailor\"");
     }
 
     @Test
@@ -95,7 +113,7 @@ class SearchFlowComponentTest {
         when(agent.latestAssistantMessageId("ses_1")).thenReturn("msg_0");
         when(agent.await("ses_1", "msg_0"))
                 .thenReturn(new Outcome.Question(form))
-                .thenReturn(new Outcome.Answer("**Backend Engineer** - Acme"));
+                .thenReturn(new Outcome.Answer("**Backend Engineer** - Acme\nhttps://hiremetech.com/job/123"));
 
         MockHttpSession session = new MockHttpSession();
         MvcResult started = mockMvc.perform(post("/api/search").session(session).param("query", "find me a job"))

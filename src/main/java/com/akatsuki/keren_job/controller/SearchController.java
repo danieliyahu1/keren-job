@@ -3,6 +3,7 @@ package com.akatsuki.keren_job.controller;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Field;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Form;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
+import com.akatsuki.keren_job.service.JobLinks;
 import com.akatsuki.keren_job.service.OpenCodeService;
 import com.akatsuki.keren_job.service.SearchJobs;
 import com.akatsuki.keren_job.service.UserMessageException;
@@ -78,6 +79,7 @@ class SearchController {
         return switch (outcome) {
             case Outcome.Answer answer -> {
                 model.addAttribute("responseText", answer.text());
+                model.addAttribute("hasJobs", JobLinks.hasJob(answer.text()));
                 yield "fragments/response :: response";
             }
             case Outcome.Question question -> {
