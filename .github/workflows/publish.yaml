@@ -63,6 +63,8 @@ jobs:
 
   verify:
     uses: ./.github/workflows/verify.yaml
+    with:
+      ref: ${{ github.sha }}
 
   build:
     # Never publish the bot's own manifest-pin commit or a manual run from

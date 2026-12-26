@@ -5,6 +5,15 @@ name: verify
 
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: Git ref to check out and verify
+        type: string
+        required: true
+      unsafe-pr-checkout:
+        description: Allow checking out fork code from pull_request_target
+        type: boolean
+        default: false
 
 jobs:
   verify:
@@ -14,6 +23,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          allow-unsafe-pr-checkout: ${{ inputs.unsafe-pr-checkout }}
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:

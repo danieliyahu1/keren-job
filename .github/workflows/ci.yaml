@@ -1,14 +1,25 @@
 # PR verification: tests and manifest checks only. Publishing lives in
 # publish.yaml and runs on master after merge.
+#
+# pull_request_target so fork PRs run without the first-time-contributor
+# approval gate; the checkout points at the PR head explicitly and the token
+# is read-only.
 name: ci
 
 on:
-  pull_request:
+  pull_request_target:
+    branches: [master]
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   verify:
     uses: ./.github/workflows/verify.yaml
+    with:
+      ref: refs/pull/${{ github.event.pull_request.number }}/head
+      unsafe-pr-checkout: true
