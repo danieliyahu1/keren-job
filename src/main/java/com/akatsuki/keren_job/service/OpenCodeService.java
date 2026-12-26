@@ -71,7 +71,11 @@ public class OpenCodeService {
             if (formId == null || conversation.sessionId == null) {
                 return null;
             }
-            return agent.form(conversation.sessionId, formId);
+            Form form = agent.form(conversation.sessionId, formId);
+            if (form == null) {
+                conversation.formId = null;
+            }
+            return form;
         } finally {
             conversation.lock.unlock();
         }
@@ -113,14 +117,18 @@ public class OpenCodeService {
                         sessionId, outcome.getClass().getSimpleName());
                 return outcome;
             } catch (OpenCodeAgentClient.SessionNotFoundException e) {
+                conversation.sessionId = null;
+                conversation.baseline = null;
+                conversation.formId = null;
+                if (!newTurn) {
+                    // The question lived in the vanished session; a fresh session has nothing to answer.
+                    throw new UserMessageException(NO_QUESTION);
+                }
                 if (retried) {
                     throw e;
                 }
                 retried = true;
                 log.warn("OpenCode session '{}' disappeared — recreating it and retrying once", sessionId);
-                conversation.sessionId = null;
-                conversation.baseline = null;
-                conversation.formId = null;
             } finally {
                 conversation.lastUsed = clock.getAsLong();
             }

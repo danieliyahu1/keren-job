@@ -116,6 +116,41 @@ class OpenCodeServiceTest {
     }
 
     @Test
+    @DisplayName("a pending form that is gone on the sidecar is forgotten and cannot be answered")
+    void pendingFormClearsFormIdWhenFormIsGone() {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        when(agent.await("ses_1", null)).thenReturn(new Outcome.Question(form("form_1")));
+        when(agent.form("ses_1", "form_1")).thenReturn(null);
+
+        openCodeService.search(BROWSER, "find jobs");
+
+        assertThat(openCodeService.pendingForm(BROWSER)).isNull();
+        assertThatThrownBy(() -> openCodeService.answer(BROWSER, Map.of("role", "dev")))
+                .isInstanceOf(UserMessageException.class)
+                .hasMessage("There is no question to answer.");
+        verify(agent, never()).reply(anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("an answer turn whose session vanished reports that there is no question to answer")
+    void answerAfterVanishedSessionReportsNoQuestion() {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        when(agent.await("ses_1", null)).thenReturn(new Outcome.Question(form("form_1")));
+        doThrow(new OpenCodeAgentClient.SessionNotFoundException("gone"))
+                .when(agent).reply(eq("ses_1"), eq("form_1"), any());
+
+        openCodeService.search(BROWSER, "find jobs");
+
+        assertThatThrownBy(() -> openCodeService.answer(BROWSER, Map.of("role", "dev")))
+                .isInstanceOf(UserMessageException.class)
+                .hasMessage("There is no question to answer.");
+        verify(agent, times(1)).createSession();
+        assertThat(openCodeService.pendingForm(BROWSER)).isNull();
+    }
+
+    @Test
     @DisplayName("a new search dismisses the pending question instead of blocking")
     void pendingQuestionIsDismissedForANewSearch() {
         when(agent.createSession()).thenReturn("ses_1");
