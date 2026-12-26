@@ -72,7 +72,7 @@ class SearchFlowComponentTest {
 
         release.countDown();
         String answer = awaitContent(pollUrl, "Acme");
-        assertThat(answer).contains("Tailor my CV for this job");
+        assertThat(answer).doesNotContain("Tailor my CV for this job");
     }
 
     @Test
@@ -88,9 +88,10 @@ class SearchFlowComponentTest {
                 """, "Two matches for you.");
         assertThat(answer).containsSubsequence("Two matches for you.", "class=\"job-card\"", "Backend Engineer",
                         "Acme &amp; Co", "Tel Aviv", "Hybrid", "Posted 2026-12-26", "Java and Spring experience",
-                        "href=\"https://hiremetech.com/job/123\"", "class=\"job-card\"", "Java Developer",
-                        "href=\"https://hiremetech.com/job/456\"", "Tailor my CV for this job")
-                .doesNotContain("{\"message\"");
+                        "href=\"https://hiremetech.com/job/123\"", "name=\"matchIndex\" value=\"0\"", "class=\"job-card\"", "Java Developer",
+                        "href=\"https://hiremetech.com/job/456\"", "Tailor my CV for this job", "name=\"matchIndex\" value=\"1\"")
+                .contains("name=\"searchId\"")
+                .doesNotContain("{\"message\"", "Paste the job description");
     }
 
     @Test
@@ -173,7 +174,7 @@ class SearchFlowComponentTest {
 
         String answerPoll = pollUrl(answered);
         assertThat(answerPoll).isNotEqualTo(questionPoll);
-        assertThat(awaitContent(answerPoll, "Acme")).contains("Tailor my CV for this job");
+        assertThat(awaitContent(answerPoll, "Acme")).doesNotContain("Tailor my CV for this job");
         verify(agent).reply("ses_1", "form_1", Map.of("role", "dev"));
     }
 
