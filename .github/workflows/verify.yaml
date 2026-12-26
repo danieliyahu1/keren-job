@@ -34,6 +34,35 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # setup-java's maven cache covers ~/.m2/repository, not the wrapper's
+      # Maven distribution in ~/.m2/wrapper, which mvnw otherwise downloads
+      # from Maven Central on every run without retry.
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
+      # `mvnw -v` only bootstraps the wrapper: it uses the cached distribution
+      # or downloads it, prints the Maven version and exits before any build or
+      # test runs. Retrying it therefore retries only the download; a failure
+      # here is an infrastructure failure, never a build or test failure.
+      - name: Ensure Maven distribution
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if bash ./mvnw -v; then
+              echo "Maven distribution ready (attempt ${attempt})."
+              exit 0
+            fi
+            if [ "${attempt}" -lt 5 ]; then
+              delay=$((attempt * 10))
+              echo "::warning::Maven distribution download failed (attempt ${attempt}/5); retrying in ${delay}s."
+              sleep "${delay}"
+            fi
+          done
+          echo "::error::Could not download the Maven distribution from Maven Central after 5 attempts. This is an infrastructure failure, not a build or test failure."
+          exit 1
+
       - name: Build and test
         run: bash ./mvnw -B -ntp verify
 
