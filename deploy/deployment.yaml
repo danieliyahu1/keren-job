@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app
-          image: ghcr.io/danieliyahu1/keren-job:sha-cb4b1cddc2ca6503970fd3c8e96d4fa4ba744521@sha256:d7bfa6a15014113b965ac133eeac3b9152e7afe3307ade6b1d5e7cf5a9a63640
+          image: ghcr.io/danieliyahu1/keren-job:sha-83017d8bab237a112fa3e0ce7146834f42f80eeb@sha256:2edc84272805d41bd39ac090b2a0e62d8e0b63afa29b2c9f5aafe1126b4a23bb
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -99,7 +99,7 @@ spec:
               mountPath: /tmp
 
         - name: opencode
-          image: ghcr.io/danieliyahu1/keren-job-opencode:sha-6bb877e9824d489cc8008d05685f451fe724a39f@sha256:bfa885790f81c4a98ea21e262a781249ad0922971e11b96f1779cf3e68e80a77
+          image: ghcr.io/danieliyahu1/keren-job-opencode:sha-83017d8bab237a112fa3e0ce7146834f42f80eeb@sha256:ba3c09f1d5922c684a0c2c4eb626554b559548021f0dbaefc20f1acf265d30bd
           imagePullPolicy: IfNotPresent
           ports:
             - name: opencode
