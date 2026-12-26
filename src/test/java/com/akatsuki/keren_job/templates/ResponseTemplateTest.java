@@ -28,19 +28,12 @@ class ResponseTemplateTest {
     }
 
     @Test
-    @DisplayName("the CV file input is associated with its label")
-    void cvFileInputIsAssociatedWithItsLabel() {
+    @DisplayName("the CV file input and the job description textarea are each associated with their label")
+    void tailorFieldsAreAssociatedWithTheirLabels() {
         Templates.assertContains("fragments/response",
                 Map.of("responseText", "answer"),
                 "<label class=\"tailor-file\" for=\"cvFile\">",
-                "<input id=\"cvFile\"");
-    }
-
-    @Test
-    @DisplayName("the job description textarea is associated with its label")
-    void jobTextareaIsAssociatedWithItsLabel() {
-        Templates.assertContains("fragments/response",
-                Map.of("responseText", "answer"),
+                "<input id=\"cvFile\"",
                 "<label class=\"tailor-file\" for=\"job\">",
                 "<textarea id=\"job\"");
     }
