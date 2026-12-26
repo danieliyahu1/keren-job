@@ -58,15 +58,13 @@ class HomeControllerTest {
                 "hx-post=\"/api/search\"",
                 "hx-target=\"#conversation\"",
                 "hx-swap=\"beforeend\"",
-                "hx-indicator=\"#loading\"",
                 "name=\"query\"");
     }
 
     @Test
-    @DisplayName("GET / renders loading indicator, empty state and conversation container")
-    void getIndexRendersLoadingAndResultsElements() throws Exception {
+    @DisplayName("GET / renders the empty state, the conversation container and the validation message")
+    void getIndexRendersEmptyStateAndConversation() throws Exception {
         assertIndexContains(
-                "id=\"loading\"",
                 "id=\"conversation\"",
                 "id=\"empty-state\"",
                 "id=\"validation-message\"");

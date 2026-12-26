@@ -46,12 +46,6 @@
             </div>
         </div>
 
-        <div id="loading" class="htmx-indicator">
-            <div class="turn turn-assistant">
-                <div class="bubble typing">Looking for your next job&hellip;</div>
-            </div>
-        </div>
-
         <div id="tailoring" class="htmx-indicator">
             <div class="turn turn-assistant">
                 <div class="bubble typing">Tailoring your CV&hellip;</div>
@@ -82,8 +76,7 @@
               class="composer"
               hx-post="/api/search"
               hx-target="#conversation"
-              hx-swap="beforeend"
-              hx-indicator="#loading">
+              hx-swap="beforeend">
             <textarea name="query"
                       rows="1"
                       autofocus

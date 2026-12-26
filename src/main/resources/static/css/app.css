@@ -513,11 +513,6 @@ button:disabled {
 }
 
 /* --------------------------------------------------------- status messages */
-#loading {
-    flex: none;
-    margin: 0 0 6px;
-}
-
 .htmx-indicator {
     display: none;
 }

@@ -3,128 +3,108 @@ package com.akatsuki.keren_job.service;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Form;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
-import jakarta.servlet.http.HttpSession;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 /**
- * Runs search turns against a single long-lived OpenCode session per browser.
+ * Runs search turns on one long-lived OpenCode session per browser.
  *
- * <p>The session id, the baseline assistant message id, the pending form id and
- * the busy flag all live in the {@link HttpSession}, so a reconnect in the same
- * browser continues the same agent conversation.</p>
+ * <p>Each browser id owns a {@link Conversation} with its own lock, so a search
+ * from a second tab waits its turn instead of failing. The conversation lives in
+ * memory; after 30 idle minutes the next search starts a fresh OpenCode session.</p>
  */
 @Slf4j
 @Service
 public class OpenCodeService {
 
-    static final String ALREADY_RUNNING = "A search is already running in another tab.";
     static final String NO_QUESTION = "There is no question to answer.";
-
-    static final String ATTR_SESSION_ID = "conv.sessionId";
-    static final String ATTR_BASELINE = "conv.baselineMessageId";
-    static final String ATTR_FORM_ID = "conv.pendingFormId";
-    static final String ATTR_LAST_USED = "conv.lastUsed";
-    static final String ATTR_BUSY = "conv.busy";
-
-    private static final long SESSION_TTL_MS = TimeUnit.MINUTES.toMillis(30);
+    static final long SESSION_TTL_MS = TimeUnit.MINUTES.toMillis(30);
 
     private final OpenCodeAgentClient agent;
+    private final LongSupplier clock;
+    private final ConcurrentHashMap<String, Conversation> conversations = new ConcurrentHashMap<>();
 
+    @Autowired
     public OpenCodeService(OpenCodeAgentClient agent) {
-        this.agent = agent;
+        this(agent, System::currentTimeMillis);
     }
 
-    /** Sends the user's text verbatim and waits for an answer or a question. */
-    public Outcome search(HttpSession http, String query) {
+    OpenCodeService(OpenCodeAgentClient agent, LongSupplier clock) {
+        this.agent = agent;
+        this.clock = clock;
+    }
+
+    /** Sends the user's text verbatim and waits for the agent's answer or question. */
+    public Outcome search(String browserId, String query) {
         if (query == null || query.isBlank()) {
             throw new IllegalArgumentException("query must not be blank");
         }
-        if (isBusy(http)) {
-            throw new UserMessageException(ALREADY_RUNNING);
-        }
-        dismissPendingQuestion(http);
-
-        http.setAttribute(ATTR_BUSY, Boolean.TRUE);
+        Conversation conversation = conversation(browserId);
+        conversation.lock.lock();
         try {
+            dismissPendingQuestion(conversation);
             log.info("Sending prompt ({} chars): {}", query.length(), query);
-            return runTurn(http, true, sessionId -> agent.prompt(sessionId, query));
+            return runTurn(conversation, true, sessionId -> agent.prompt(sessionId, query));
         } finally {
-            http.setAttribute(ATTR_BUSY, Boolean.FALSE);
+            conversation.lock.unlock();
         }
     }
 
-    /** The form the agent is waiting on, or {@code null}. */
-    public Form pendingForm(HttpSession http) {
-        String formId = pendingFormId(http);
-        String sessionId = (String) http.getAttribute(ATTR_SESSION_ID);
-        if (formId == null || sessionId == null) {
+    /** The form the agent is waiting on for this browser, or {@code null}. */
+    public Form pendingForm(String browserId) {
+        Conversation conversation = conversations.get(browserId);
+        if (conversation == null) {
             return null;
         }
-        return agent.form(sessionId, formId);
-    }
-
-    private void dismissPendingQuestion(HttpSession http) {
-        String formId = pendingFormId(http);
-        if (formId == null) {
-            return;
+        conversation.lock.lock();
+        try {
+            String formId = conversation.formId;
+            if (formId == null || conversation.sessionId == null) {
+                return null;
+            }
+            return agent.form(conversation.sessionId, formId);
+        } finally {
+            conversation.lock.unlock();
         }
-        String sessionId = (String) http.getAttribute(ATTR_SESSION_ID);
-        if (sessionId != null) {
-            log.info("Dismissing the pending question formId='{}' for a new search", formId);
-            agent.cancelForm(sessionId, formId);
-        }
-        http.removeAttribute(ATTR_FORM_ID);
     }
 
     /** Replies to the agent's pending form and waits for the next answer or question. */
-    public Outcome answer(HttpSession http, Map<String, Object> values) {
-        if (isBusy(http)) {
-            throw new UserMessageException(NO_QUESTION);
-        }
-        String formId = pendingFormId(http);
-        if (formId == null) {
-            throw new UserMessageException(NO_QUESTION);
-        }
-
-        http.setAttribute(ATTR_BUSY, Boolean.TRUE);
+    public Outcome answer(String browserId, Map<String, Object> values) {
+        Conversation conversation = conversation(browserId);
+        conversation.lock.lock();
         try {
+            String formId = conversation.formId;
+            if (formId == null) {
+                throw new UserMessageException(NO_QUESTION);
+            }
             log.info("Sending form reply formId='{}'", formId);
-            return runTurn(http, false, sessionId -> agent.reply(sessionId, formId, values));
+            return runTurn(conversation, false, sessionId -> agent.reply(sessionId, formId, values));
         } finally {
-            http.setAttribute(ATTR_BUSY, Boolean.FALSE);
+            conversation.lock.unlock();
         }
     }
 
-    public static boolean isBusy(HttpSession http) {
-        return Boolean.TRUE.equals(http.getAttribute(ATTR_BUSY));
-    }
-
-    public static String pendingFormId(HttpSession http) {
-        return (String) http.getAttribute(ATTR_FORM_ID);
-    }
-
-    private Outcome runTurn(HttpSession http, boolean newTurn, Turn turn) {
+    private Outcome runTurn(Conversation conversation, boolean newTurn, Turn turn) {
         boolean retried = false;
 
         while (true) {
-            String sessionId = ensureSession(http);
+            String sessionId = ensureSession(conversation);
             try {
                 String baseline = newTurn
                         ? agent.latestAssistantMessageId(sessionId)
-                        : (String) http.getAttribute(ATTR_BASELINE);
-                http.setAttribute(ATTR_BASELINE, baseline);
+                        : conversation.baseline;
+                conversation.baseline = baseline;
 
                 turn.execute(sessionId);
-                http.setAttribute(ATTR_LAST_USED, System.currentTimeMillis());
-
                 Outcome outcome = agent.await(sessionId, baseline);
-                http.setAttribute(ATTR_LAST_USED, System.currentTimeMillis());
-                http.setAttribute(ATTR_FORM_ID,
-                        outcome instanceof Outcome.Question question ? question.form().id() : null);
+                conversation.formId = outcome instanceof Outcome.Question question ? question.form().id() : null;
 
                 log.info("OpenCode turn finished sessionId='{}' outcome={}",
                         sessionId, outcome.getClass().getSimpleName());
@@ -135,37 +115,52 @@ public class OpenCodeService {
                 }
                 retried = true;
                 log.warn("OpenCode session '{}' disappeared — recreating it and retrying once", sessionId);
-                clearConversation(http);
+                conversation.sessionId = null;
+                conversation.baseline = null;
+                conversation.formId = null;
+            } finally {
+                conversation.lastUsed = clock.getAsLong();
             }
         }
     }
 
-    private String ensureSession(HttpSession http) {
-        String sessionId = (String) http.getAttribute(ATTR_SESSION_ID);
-        Long lastUsed = (Long) http.getAttribute(ATTR_LAST_USED);
-        boolean stale = lastUsed == null || System.currentTimeMillis() - lastUsed > SESSION_TTL_MS;
-
-        if (sessionId == null || stale) {
-            if (sessionId != null) {
-                log.info("OpenCode session '{}' expired — starting a new one", sessionId);
-                agent.deleteSession(sessionId);
-                clearConversation(http);
-            }
-            sessionId = agent.createSession();
-            http.setAttribute(ATTR_SESSION_ID, sessionId);
-            http.setAttribute(ATTR_BASELINE, null);
-            http.setAttribute(ATTR_FORM_ID, null);
+    private String ensureSession(Conversation conversation) {
+        boolean stale = conversation.lastUsed != 0
+                && clock.getAsLong() - conversation.lastUsed > SESSION_TTL_MS;
+        if (stale && conversation.sessionId != null) {
+            log.info("OpenCode session '{}' expired — starting a new one", conversation.sessionId);
+            agent.deleteSession(conversation.sessionId);
+            conversation.sessionId = null;
         }
-
-        http.setAttribute(ATTR_LAST_USED, System.currentTimeMillis());
-        return sessionId;
+        if (conversation.sessionId == null) {
+            conversation.sessionId = agent.createSession();
+        }
+        return conversation.sessionId;
     }
 
-    private void clearConversation(HttpSession http) {
-        http.removeAttribute(ATTR_SESSION_ID);
-        http.removeAttribute(ATTR_BASELINE);
-        http.removeAttribute(ATTR_FORM_ID);
-        http.removeAttribute(ATTR_LAST_USED);
+    private void dismissPendingQuestion(Conversation conversation) {
+        String formId = conversation.formId;
+        if (formId == null) {
+            return;
+        }
+        if (conversation.sessionId != null) {
+            log.info("Dismissing the pending question formId='{}' for a new search", formId);
+            agent.cancelForm(conversation.sessionId, formId);
+        }
+        conversation.formId = null;
+    }
+
+    private Conversation conversation(String browserId) {
+        return conversations.computeIfAbsent(browserId, id -> new Conversation());
+    }
+
+    /** One browser's agent conversation; every field is guarded by {@link #lock}. */
+    private static final class Conversation {
+        final ReentrantLock lock = new ReentrantLock(true);
+        String sessionId;
+        String baseline;
+        String formId;
+        long lastUsed;
     }
 
     @FunctionalInterface
