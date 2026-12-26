@@ -64,59 +64,74 @@ sequenceDiagram
     actor U as Job seeker
     participant UI as Browser (htmx)
     participant APP as Spring Boot app
+    participant JOB as Search job (virtual thread)
     participant OC as OpenCode V2 server
     participant AG as Agent + HireMe skill
     participant HM as HireMe API
 
     U->>UI: Describe the job
     UI->>APP: POST /api/search
-    APP->>OC: create one session per browser
-    APP->>OC: POST prompt with the raw user text
+    APP-->>UI: fragments/pending (HTML, polls every 1 s)
+    APP->>JOB: start job for this browser
+    JOB->>OC: one session per browser: POST prompt with the raw user text
     OC->>AG: run the agent loop in the background
     AG->>HM: search jobs (public JSON API)
     HM-->>AG: job listings
-    AG-->>OC: assistant message
-
-    loop poll every 500 ms until finished
-        APP->>OC: POST /api/experimental/session/{id}/wait
-        APP->>OC: GET newest assistant message
+    loop until the turn's final message
+        JOB->>OC: wait, then read newest assistant message
     end
+    OC-->>JOB: final assistant text
 
-    alt the agent asks a question
-        OC-->>APP: question form
-        APP-->>UI: fragments/question (HTML)
-        U->>UI: fill in the form
-        UI->>APP: POST /api/search/answer
-        APP->>OC: reply with the answers
-        OC->>AG: agent continues
+    loop GET /api/search/{jobId} every 1 s
+        UI->>APP: poll job state
+        APP-->>UI: fragments/pending while running
     end
-
-    OC-->>APP: final assistant text
-    APP-->>UI: fragments/response (HTML)
+    APP-->>UI: fragments/response or fragments/question (HTML)
     UI-->>U: up to 3 matches with links
+
+    opt the agent asks a question
+        U->>UI: answer the form
+        UI->>APP: POST /api/search/answer
+        APP-->>UI: fragments/pending (HTML, polls every 1 s)
+    end
+
+    opt Tailor my CV for this job
+        U->>UI: upload CV and paste the job description
+        UI->>APP: POST /api/tailor
+        APP-->>UI: fragments/response with the tailored CV
+    end
 ```
 
-The app keeps **one** OpenCode session per browser, so follow-up questions can
-reuse the same conversation. The prompt is the raw text the user typed; the
-behaviour instructions live with the agent. When the agent asks a question, the
-app returns `fragments/question`, an HTML form, and the answers are sent back
-through `POST /api/search/answer`.
+A search turn runs as a background job (`SearchJobs`): `POST /api/search` returns
+the pending fragment at once and the browser polls `GET /api/search/{jobId}`
+until the answer, an error, or the plain "search is no longer available"
+message is ready. A question the agent asks comes back as `fragments/question`,
+and submitting it starts the answer turn as another polled job through
+`POST /api/search/answer`. No request is held open long enough for Cloudflare's
+100 s limit. Job state is kept in memory for 10 minutes.
+
+The app keeps **one** OpenCode session per browser, so the answer turn and
+follow-up questions reuse the same conversation. A search from a second tab
+waits for that browser's conversation lock instead of failing, and after 30 idle
+minutes the next search starts a fresh OpenCode session. The prompt is the raw
+text the user typed; the behaviour instructions live with the agent, including
+when it should ask the user a clarifying question.
 
 `OpenCodeAgentClient` speaks the OpenCode V2 REST API directly: it creates the
-session, prompts it, polls until the newest assistant message is finished,
-turns any pending question into a form, and replies with the answers. Behavior
-instructions live in `agent/AGENTS.md`, not in the Java code.
+session, prompts it, surfaces a pending question as a form, replies with the
+user's answers, and polls until the newest assistant message is finished.
+Behavior instructions live in `agent/AGENTS.md`, not in the Java code.
 
 ## Project layout
 
 ```
 src/main/java/com/akatsuki/keren_job/
-├── controller/         HomeController, SearchController, GlobalExceptionHandler
-├── service/            search orchestration and form handling
+├── controller/         HomeController, SearchController, TailorController, GlobalExceptionHandler
+├── service/            OpenCodeService (per-browser conversation), SearchJobs, TailorService
 ├── opencode/           OpenCodeAgentClient — sessions, prompts, polling, forms, replies
-└── config/             ChatClientConfig, OpenCodeProcessManager (local auto-start)
+└── config/             OpenCodeProcessManager (local auto-start)
 src/main/resources/
-├── templates/          Thymeleaf index and HTMX fragments
+├── templates/          Thymeleaf index and HTMX fragments (pending, question, response, error)
 └── application.properties
 agent/                  opencode.json, AGENTS.md and the hiremetech-jobs skill
 deploy/                 namespace, Deployment, Services, ConfigMap, ExternalSecret,
@@ -145,7 +160,7 @@ docker compose up --build
 | `OPENCODE_PASSWORD` | both | Shared HTTP Basic password for the OpenCode V2 server (user `opencode`) |
 | `OPENCODE_BASE_URL` | app | Where the app reaches the OpenCode server |
 | `OPENCODE_AUTO_START` | app | Keep `false` in containers; the runtime owns its lifecycle |
-| `OPENCODE_TIMEOUT_SECONDS` | app | Request budget for a search (default 600) |
+| `OPENCODE_TIMEOUT_SECONDS` | app | Agent turn budget for a search (default 600) |
 | `PORT`, `METRICS_PORT` | app | Public HTTP port (8080) and internal actuator port (9090) |
 
 The committed `.env` is gitignored. Never commit real credentials.
@@ -156,9 +171,11 @@ The committed `.env` is gitignored. Never commit real credentials.
 ./mvnw verify
 ```
 
-Unit and slice tests cover the OpenCode client, the search service, both
-controllers, and the Spring context. `scripts/validate-deploy.mjs` additionally
-checks the delivery contract (image pins, probes, scrape target, dashboard).
+Unit and slice tests cover the OpenCode client, the search service, search jobs,
+the controllers, the templates, and the Spring context. `SearchFlowComponentTest`
+boots the app and drives a polled search over HTTP with only the OpenCode sidecar
+mocked. `scripts/validate-deploy.mjs` additionally checks the delivery contract
+(image pins, probes, scrape target, dashboard).
 
 ## Deploy
 
@@ -213,14 +230,16 @@ URL can spend your model quota.
 
 ## Known limits
 
-- **Searches longer than 100 s fail in the browser.** Cloudflare closes proxied
-  requests at 100 s; the POST completes server-side and shows up in the logs and
-  the `kerenjob / Overview` dashboard, but the client gets a 524. This is a
-  property of the current synchronous endpoint, not the deployment.
+- **Search state lives in memory in the single replica.** A pod restart loses
+  running searches; the next poll returns "This search is no longer available."
+- CV tailoring is still one synchronous request, so a slow model can still run
+  into Cloudflare's 100 s limit on `POST /api/tailor`.
 - HireMe is the only source: a rate limit (HTTP 429) or an API error fails the
   whole search. There is no fallback board.
 - `Dockerfile.opencode` installs the OpenCode CLI without a version pin, so a
   rebuild follows upstream releases. Pin it if you need reproducible rebuilds.
-- A session lives as long as the browser session: 30 minutes idle resets it.
+- A browser's OpenCode conversation lives in memory; after 30 idle minutes the
+  next search starts a fresh OpenCode session, so earlier turns are forgotten.
+- A search from a second tab waits for the search already running for that
+  browser instead of failing.
 - A new search dismisses a pending question and starts a fresh turn.
-- Two tabs share one session, so only one search can run at a time.
