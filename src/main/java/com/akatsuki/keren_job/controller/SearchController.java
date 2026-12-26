@@ -3,7 +3,6 @@ package com.akatsuki.keren_job.controller;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Field;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Form;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
-import com.akatsuki.keren_job.service.JobLinks;
 import com.akatsuki.keren_job.service.JobMatches;
 import com.akatsuki.keren_job.service.OpenCodeService;
 import com.akatsuki.keren_job.service.SearchJobs;
@@ -71,18 +70,18 @@ class SearchController {
     private String render(String jobId, SearchJobs.State state, Model model) {
         return switch (state) {
             case SearchJobs.State.Running running -> pending(jobId, model);
-            case SearchJobs.State.Done done -> render(done.outcome(), model);
+            case SearchJobs.State.Done done -> render(jobId, done.outcome(), model);
             case SearchJobs.State.Failed failed -> error(failedMessage(failed.error()), model);
         };
     }
 
-    private String render(Outcome outcome, Model model) {
+    private String render(String jobId, Outcome outcome, Model model) {
         return switch (outcome) {
             case Outcome.Answer answer -> {
                 JobMatches matches = JobMatches.fromAnswer(answer.text());
                 model.addAttribute("responseText", matches.message());
                 model.addAttribute("jobs", matches.jobs());
-                model.addAttribute("hasJobs", !matches.jobs().isEmpty() || JobLinks.hasJob(matches.message()));
+                model.addAttribute("searchId", jobId);
                 yield "fragments/response :: response";
             }
             case Outcome.Question question -> {
