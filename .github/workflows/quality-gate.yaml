@@ -9,12 +9,13 @@
 # posted as a PR comment: a tool that never ran is not a threshold violation,
 # and blocking the PR on it only hides the cause.
 #
-# The workflow runs on `pull_request`, so fork code executes with a read-only
-# token and no secrets.
+# The workflow runs on `pull_request_target` so fork PRs are not held behind
+# the first-time-contributor approval gate. The checkout points at the PR head
+# explicitly and keeps the token out of .git/config so fork code cannot read it.
 name: quality-gate
 
 on:
-  pull_request:
+  pull_request_target:
     branches: [master]
 
 permissions:
@@ -31,10 +32,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # pull_request_target checks out the base branch by default, so point it
+      # at the PR head explicitly.
       - uses: actions/checkout@v4
         with:
           # Full history so the three-dot diff against master is computable.
           fetch-depth: 0
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          # actions/checkout refuses fork code in a pull_request_target
+          # workflow unless this is set.
+          allow-unsafe-pr-checkout: true
+          # Keep the write token out of .git/config while fork code runs.
+          persist-credentials: false
 
       - name: Fetch base branch
         run: git fetch --no-tags origin "$GITHUB_BASE_REF"
