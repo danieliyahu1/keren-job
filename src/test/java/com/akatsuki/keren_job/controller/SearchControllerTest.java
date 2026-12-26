@@ -170,15 +170,23 @@ class SearchControllerTest {
         }
 
         @Test
-        @DisplayName("returns the response fragment when the job holds an answer")
-        void doneAnswerReturnsResponseFragment() throws Exception {
+        @DisplayName("the response offers tailoring only when the answer has a job link")
+        void doneAnswerSetsHasJobsFromTheJobLink() throws Exception {
+            String answer = "**Backend Engineer** - Acme\nhttps://hiremetech.com/job/123";
             when(searchJobs.state("job-1"))
-                    .thenReturn(Optional.of(new SearchJobs.State.Done(new Outcome.Answer("some agent response"))));
+                    .thenReturn(Optional.of(new SearchJobs.State.Done(new Outcome.Answer(answer))));
+            when(searchJobs.state("job-2"))
+                    .thenReturn(Optional.of(new SearchJobs.State.Done(new Outcome.Answer("Which location?"))));
 
             mockMvc.perform(get("/api/search/job-1"))
                     .andExpect(status().isOk())
                     .andExpect(view().name("fragments/response :: response"))
-                    .andExpect(model().attribute("responseText", "some agent response"));
+                    .andExpect(model().attribute("responseText", answer))
+                    .andExpect(model().attribute("hasJobs", true));
+            mockMvc.perform(get("/api/search/job-2"))
+                    .andExpect(status().isOk())
+                    .andExpect(view().name("fragments/response :: response"))
+                    .andExpect(model().attribute("hasJobs", false));
         }
 
         @Test
