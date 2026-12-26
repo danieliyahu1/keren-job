@@ -14,7 +14,11 @@
                     <span>CV (PDF)</span>
                     <input id="cvFile" type="file" name="cvFile" accept="application/pdf,.pdf" required>
                 </label>
-                <textarea name="job" rows="4" placeholder="Paste the job description" required></textarea>
+                <label class="tailor-file" for="job">
+                    <span>Job description</span>
+                    <textarea id="job" name="job" rows="4"
+                              placeholder="Paste the job description" required></textarea>
+                </label>
                 <button type="submit">Tailor</button>
             </form>
         </details>

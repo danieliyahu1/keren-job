@@ -35,4 +35,13 @@ class ResponseTemplateTest {
                 "<label class=\"tailor-file\" for=\"cvFile\">",
                 "<input id=\"cvFile\"");
     }
+
+    @Test
+    @DisplayName("the job description textarea is associated with its label")
+    void jobTextareaIsAssociatedWithItsLabel() {
+        Templates.assertContains("fragments/response",
+                Map.of("responseText", "answer"),
+                "<label class=\"tailor-file\" for=\"job\">",
+                "<textarea id=\"job\"");
+    }
 }
