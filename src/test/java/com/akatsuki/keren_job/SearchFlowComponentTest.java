@@ -116,6 +116,7 @@ class SearchFlowComponentTest {
             "{\"message\":\"No jobs found today.\"} | No jobs found today.",
             "{\"message\":\"No jobs found today.\",\"jobs\":null} | No jobs found today.",
             "{\"jobs\":[{\"url\":\"https://hiremetech.com/job/123\"}]} | No job matches could be displayed. Try searching again.",
+            "{\"message\":\"I found two matches.\",\"jobs\":[null,{\"title\":\"Backend Engineer\"}]} | No job matches could be displayed. Try searching again.",
             "{incomplete <b>markup</b> | {incomplete &lt;b&gt;markup&lt;/b&gt;"
     }, delimiter = '|')
     @DisplayName("replies without displayable jobs fall back to an escaped text bubble")
