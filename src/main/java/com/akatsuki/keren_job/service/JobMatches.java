@@ -37,11 +37,16 @@ public record JobMatches(String message, List<JobMatches.Job> jobs) {
 
     private static JobMatches readMatches(JsonNode root) {
         String message = text(root, "message");
-        List<Job> cards = readCards(root.path("jobs"));
-        if (message.isEmpty() && cards.isEmpty()) {
+        JsonNode results = root.path("jobs");
+        List<Job> cards = readCards(results);
+        if (cards.isEmpty() && (message.isEmpty() || hasRejectedMatches(results))) {
             message = NO_DISPLAYABLE_MATCHES;
         }
         return new JobMatches(message, cards);
+    }
+
+    private static boolean hasRejectedMatches(JsonNode results) {
+        return results.isArray() && !results.isEmpty();
     }
 
     private static List<Job> readCards(JsonNode results) {
