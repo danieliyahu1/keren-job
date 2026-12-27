@@ -5,6 +5,7 @@ import com.akatsuki.keren_job.store.AppStore;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
@@ -16,14 +17,34 @@ public class AuthService {
     private static final int MIN_PASSWORD_LENGTH = 8;
     private static final int MAX_EMAIL_LENGTH = 254;
 
+    /** Five wrong passwords for one email, or twenty from one address, in a quarter of an hour. */
+    private static final int FAILED_SIGN_INS_PER_EMAIL = 5;
+    private static final int FAILED_SIGN_INS_PER_ADDRESS = 20;
+    private static final Duration SIGN_IN_WINDOW = Duration.ofMinutes(15);
+    /** Ten new accounts from one address in an hour. */
+    private static final int REGISTRATIONS_PER_ADDRESS = 10;
+    private static final Duration REGISTRATION_WINDOW = Duration.ofHours(1);
+
+    public static final String TOO_MANY_SIGN_INS = "Too many sign-in attempts. Try again in 15 minutes.";
+    public static final String TOO_MANY_ACCOUNTS = "Too many new accounts from here. Try again later.";
+
     private final AppStore store;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    private final AttemptLimiter failedByEmail = new AttemptLimiter(FAILED_SIGN_INS_PER_EMAIL, SIGN_IN_WINDOW);
+    private final AttemptLimiter failedByAddress = new AttemptLimiter(FAILED_SIGN_INS_PER_ADDRESS, SIGN_IN_WINDOW);
+    private final AttemptLimiter registrationsByAddress =
+            new AttemptLimiter(REGISTRATIONS_PER_ADDRESS, REGISTRATION_WINDOW);
 
     public AuthService(AppStore store) {
         this.store = store;
     }
 
-    public Account register(String email, String password) {
+    public Account register(String email, String password, String clientAddress) {
+        String address = addressKey(clientAddress);
+        if (registrationsByAddress.isBlocked(address)) {
+            throw new UserMessageException(TOO_MANY_ACCOUNTS);
+        }
+        registrationsByAddress.record(address);
         String normalized = verifyInput(email, password);
         if (store.findAccountByEmail(normalized).isPresent()) {
             throw new UserMessageException("An account with this email already exists. Sign in instead.");
@@ -31,7 +52,28 @@ public class AuthService {
         return store.createAccount(UUID.randomUUID().toString(), normalized, encoder.encode(password), Instant.now());
     }
 
-    public Account login(String email, String password) {
+    /**
+     * Signs in, counting every failure against the email and the visitor's address.
+     * The refusals stay generic so a caller cannot learn whether an email has an account.
+     */
+    public Account login(String email, String password, String clientAddress) {
+        String normalized = normalize(email);
+        String address = addressKey(clientAddress);
+        if (failedByEmail.isBlocked(normalized) || failedByAddress.isBlocked(address)) {
+            throw new UserMessageException(TOO_MANY_SIGN_INS);
+        }
+        try {
+            Account account = signIn(email, password);
+            failedByEmail.clear(normalized);
+            return account;
+        } catch (UserMessageException e) {
+            failedByEmail.record(normalized);
+            failedByAddress.record(address);
+            throw e;
+        }
+    }
+
+    private Account signIn(String email, String password) {
         String normalized = verifyInput(email, password);
         Account account = store.findAccountByEmail(normalized)
                 .orElseThrow(AuthService::wrongCredentials);
@@ -43,6 +85,10 @@ public class AuthService {
 
     private static UserMessageException wrongCredentials() {
         return new UserMessageException("Wrong email or password.");
+    }
+
+    private static String addressKey(String clientAddress) {
+        return clientAddress == null || clientAddress.isBlank() ? "unknown" : clientAddress.trim();
     }
 
     private String verifyInput(String email, String password) {

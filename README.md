@@ -194,6 +194,16 @@ The committed `.env` is gitignored. Never commit real credentials.
   can still stop the hourly applications. The link needs no sign-in, so treat it
   as private: anyone holding it can stop auto-apply for that account.
 
+## Sign-in limits
+
+- Five wrong passwords for one email, or twenty failed sign-ins from one address, stop further
+  attempts for fifteen minutes; a successful sign-in clears that email's count.
+- Ten new accounts from one address per hour.
+- The counts live in memory (one replica), so a restart clears them, and every refusal stays
+  generic: it never says whether an email has an account.
+- The per-address key is the visitor address from `X-Forwarded-For`, which the Cloudflare tunnel
+  sets; the socket peer is only a fallback.
+
 ## Tests
 
 ```bash

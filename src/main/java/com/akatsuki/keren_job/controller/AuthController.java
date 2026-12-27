@@ -34,7 +34,7 @@ class AuthController {
                  @RequestParam(required = false) String password,
                  HttpServletRequest request,
                  Model model) {
-        return submit(() -> authService.login(email, password), email, request, model);
+        return submit(() -> authService.login(email, password, clientAddress(request)), email, request, model);
     }
 
     @PostMapping("/api/auth/register")
@@ -42,7 +42,7 @@ class AuthController {
                     @RequestParam(required = false) String password,
                     HttpServletRequest request,
                     Model model) {
-        return submit(() -> authService.register(email, password), email, request, model);
+        return submit(() -> authService.register(email, password, clientAddress(request)), email, request, model);
     }
 
     @PostMapping("/api/auth/logout")
@@ -72,5 +72,19 @@ class AuthController {
         HttpSession session = request.getSession(false);
         Object id = session == null ? null : session.getAttribute(SESSION_USER);
         return id == null ? null : id.toString();
+    }
+
+    /**
+     * The visitor's address, for the per-address limits. The pod is only reachable through the
+     * Cloudflare tunnel, which sets {@code X-Forwarded-For} to the real client; the socket peer
+     * is the tunnel itself, so it is only a fallback.
+     */
+    static String clientAddress(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            int comma = forwarded.indexOf(',');
+            return (comma < 0 ? forwarded : forwarded.substring(0, comma)).trim();
+        }
+        return request.getRemoteAddr();
     }
 }

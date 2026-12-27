@@ -66,7 +66,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("signing in stores the account id in the session and goes to the board")
     void loginRedirectsToBoard() throws Exception {
-        when(authService.login("a@b.c", "password123"))
+        when(authService.login("a@b.c", "password123", "127.0.0.1"))
                 .thenReturn(new Account("u1", "a@b.c", "hash", false));
         MockHttpSession session = new MockHttpSession();
 
@@ -75,13 +75,13 @@ class AuthControllerTest {
                 .andExpect(redirectedUrl("/board"));
 
         assertThat(session.getAttribute(AuthController.SESSION_USER)).isEqualTo("u1");
-        verify(authService).login("a@b.c", "password123");
+        verify(authService).login("a@b.c", "password123", "127.0.0.1");
     }
 
     @Test
     @DisplayName("creating an account signs the new user in and goes to the board")
     void registerRedirectsToBoard() throws Exception {
-        when(authService.register("new@b.c", "password123"))
+        when(authService.register("new@b.c", "password123", "127.0.0.1"))
                 .thenReturn(new Account("u2", "new@b.c", "hash", false));
         MockHttpSession session = new MockHttpSession();
 
@@ -90,13 +90,13 @@ class AuthControllerTest {
                 .andExpect(redirectedUrl("/board"));
 
         assertThat(session.getAttribute(AuthController.SESSION_USER)).isEqualTo("u2");
-        verify(authService).register("new@b.c", "password123");
+        verify(authService).register("new@b.c", "password123", "127.0.0.1");
     }
 
     @Test
     @DisplayName("a failed sign-in re-renders the page with the error and keeps the email")
     void failedLoginShowsError() throws Exception {
-        when(authService.login("a@b.c", "bad"))
+        when(authService.login("a@b.c", "bad", "127.0.0.1"))
                 .thenThrow(new UserMessageException("Wrong email or password."));
 
         mockMvc.perform(post("/api/auth/login").param("email", "a@b.c").param("password", "bad"))
@@ -104,6 +104,32 @@ class AuthControllerTest {
                 .andExpect(view().name("login"))
                 .andExpect(model().attribute("error", "Wrong email or password."))
                 .andExpect(model().attribute("email", "a@b.c"));
+    }
+
+    @Test
+    @DisplayName("the per-address limit uses the visitor address from the tunnel's header")
+    void clientAddressComesFromTheForwardedHeader() throws Exception {
+        when(authService.login("a@b.c", "password123", "198.51.100.4"))
+                .thenReturn(new Account("u1", "a@b.c", "hash", false));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .header("X-Forwarded-For", "198.51.100.4, 10.42.0.1")
+                        .param("email", "a@b.c").param("password", "password123"))
+                .andExpect(redirectedUrl("/board"));
+
+        verify(authService).login("a@b.c", "password123", "198.51.100.4");
+    }
+
+    @Test
+    @DisplayName("a throttled sign-in shows the throttle message instead of the credentials error")
+    void throttledLoginShowsTheMessage() throws Exception {
+        when(authService.login("a@b.c", "password123", "127.0.0.1"))
+                .thenThrow(new UserMessageException(AuthService.TOO_MANY_SIGN_INS));
+
+        mockMvc.perform(post("/api/auth/login").param("email", "a@b.c").param("password", "password123"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("login"))
+                .andExpect(model().attribute("error", AuthService.TOO_MANY_SIGN_INS));
     }
 
     @Test
