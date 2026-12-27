@@ -92,6 +92,7 @@ jobs:
           EOF
 
       - name: Run review agent
+        id: review
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
@@ -104,10 +105,14 @@ jobs:
             echo "--- review.log ---"
             cat /tmp/review.log
             echo "agent produced no review; skipping comment" >&2
+            echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
       - name: Post review comment
+        # exit 0 inside the agent step only ends that step; gate the comment
+        # here so an empty review never reaches `gh pr comment`.
+        if: steps.review.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/review.md
