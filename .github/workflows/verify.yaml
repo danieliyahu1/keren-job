@@ -66,6 +66,9 @@ jobs:
       - name: Build and test
         run: bash ./mvnw -B -ntp verify
 
+      - name: Test the DOCX tailoring script
+        run: node scripts/test-tailor-docx.cjs
+
       - name: Validate Kubernetes manifest schema
         run: |
           docker run --rm -v "$PWD/deploy:/deploy" ghcr.io/yannh/kubeconform:v0.6.7 \

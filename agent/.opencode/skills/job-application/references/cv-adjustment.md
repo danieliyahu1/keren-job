@@ -72,6 +72,11 @@ a CV from memory.
      --spec /tmp/spec.json
    ```
    The spec is a JSON file in the shape described at the top of `tailor_docx.cjs`.
+   Each content segment is `[text, bold, italic]`; add a fourth element with the URL
+   (`[text, bold, italic, "https://..."]`) to emit a real Word hyperlink with its
+   relationship. Links in kept paragraphs are preserved. `keep_until` keeps whole
+   top-level paragraphs/tables through that paragraph index, so a table is never cut
+   open; tables before the cutoff keep their layout.
 6. **Verify** the output by dumping it again: styles, hyperlinks, page count,
    protected sections intact, exactly one file in the folder.
 7. **Report** the file path, the change map and the honest gaps. Never paste CV

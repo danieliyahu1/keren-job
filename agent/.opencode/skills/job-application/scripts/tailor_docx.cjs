@@ -1,7 +1,7 @@
 // Build a tailored .docx from a master .docx WITHOUT changing its styling.
 //
 // Usage:
-//   node skills/cv-adjustment/scripts/tailor_docx.cjs --src master.docx --out tailored.docx --spec spec.json
+//   node skills/job-application/scripts/tailor_docx.cjs --src master.docx --out tailored.docx --spec spec.json
 //
 // spec.json shape (all keys except templates/content are optional):
 // {
@@ -12,13 +12,18 @@
 //   "content": [
 //     ["h2", [["SECTION TITLE", null, null]]],
 //     ["h3", [["Role ", null, null], ["Company, 2024 - 2026", null, true]]],
-//     ["li", [["plain text ", null, null], ["emphasized", true, null], [".", null, null]]]
+//     ["li", [["portfolio", null, null, "https://example.com/portfolio"]]]
 //   ]
 // }
 //
 // - "templates" maps a logical kind -> paragraph index in the MASTER to clone.
-// - Each content segment is [text, bold, italic]; null = inherit from the template.
+// - Each content segment is [text, bold, italic, url?]; null = inherit. When url
+//   is given the segment becomes a real Word hyperlink (relationship added).
 // - "keep_with_next" kinds get <w:keepNext/> so headings are not orphaned.
+// - "keep_until" keeps whole top-level body elements (paragraphs, tables) through
+//   the element that contains that paragraph index, so a table is never cut open.
+//   Body-level tables before the cutoff keep their layout; the trailing w:sectPr
+//   is always preserved.
 // Portable: Node built-ins only (fs, zlib, path). No Python or npm install needed.
 const fs = require('fs');
 const zlib = require('zlib');
@@ -119,6 +124,10 @@ function writeZip(file, entries) {
 }
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
+const decodeXml = (s) => s
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
 function paraList(xml) {
   const re = /<w:p\b[^>]*\/>|<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
@@ -165,9 +174,50 @@ function buildRun(baseRun, text, bold, italic) {
   return '<w:r>' + rpr + '<w:t xml:space="preserve">' + esc(text) + '</w:t></w:r>';
 }
 
-function makePara(template, baseRun, segments, keepWithNext) {
+function makeRelProvider(entries) {
+  const REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
+  let rels = entries.find((e) => e.name === 'word/_rels/document.xml.rels');
+  if (!rels) {
+    rels = {
+      name: 'word/_rels/document.xml.rels',
+      data: Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'),
+    };
+    entries.push(rels);
+  }
+  let xmlText = rels.data.toString('utf8');
+  const byUrl = new Map();
+  for (const m of xmlText.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = (m[0].match(/\bId="([^"]+)"/) || [])[1];
+    const target = (m[0].match(/\bTarget="([^"]+)"/) || [])[1];
+    const type = (m[0].match(/\bType="([^"]+)"/) || [])[1];
+    if (id && target && type === REL_TYPE) byUrl.set(decodeXml(target), id);
+  }
+  let next = 1;
+  for (const m of xmlText.matchAll(/\bId="rId(\d+)"/g)) next = Math.max(next, Number(m[1]) + 1);
+  return (url) => {
+    if (byUrl.has(url)) return byUrl.get(url);
+    const id = 'rId' + next++;
+    byUrl.set(url, id);
+    const rel = '<Relationship Id="' + id + '" Type="' + REL_TYPE + '" Target="'
+      + escAttr(url) + '" TargetMode="External"/>';
+    xmlText = xmlText.replace('</Relationships>', rel + '</Relationships>');
+    rels.data = Buffer.from(xmlText, 'utf8');
+    return id;
+  };
+}
+
+function buildSegment(baseRun, seg, relFor) {
+  const run = buildRun(baseRun, seg[0], seg[1] === undefined ? null : seg[1],
+    seg[2] === undefined ? null : seg[2]);
+  const url = seg[3];
+  if (!url) return run;
+  return '<w:hyperlink r:id="' + relFor(url) + '" w:history="1">' + run + '</w:hyperlink>';
+}
+
+function makePara(template, baseRun, segments, keepWithNext, relFor) {
   let p = template;
-  // drop existing runs / hyperlinks / bookmarks, keep pPr
+  // Replace the template's content runs; new segments rebuild any links they need.
   p = p.replace(/<w:hyperlink\b[\s\S]*?<\/w:hyperlink>/g, '');
   p = p.replace(/<w:r(?:\s[^>]*)?>[\s\S]*?<\/w:r>/g, '');
   p = p.replace(/<w:bookmarkStart\b[^>]*\/>/g, '').replace(/<w:bookmarkEnd\b[^>]*\/>/g, '');
@@ -176,8 +226,87 @@ function makePara(template, baseRun, segments, keepWithNext) {
   } else if (keepWithNext) {
     p = p.replace(/(<w:p\b[^>]*>)/, '$1<w:pPr><w:keepNext/></w:pPr>');
   }
-  const runs = segments.map((s) => buildRun(baseRun, s[0], s[1] === undefined ? null : s[1], s[2] === undefined ? null : s[2])).join('');
+  const runs = segments.map((s) => buildSegment(baseRun, s, relFor)).join('');
   return p.replace(/<\/w:p>$/, runs + '</w:p>');
+}
+
+function subtitlePara(p0, text) {
+  const pPr = (p0.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
+  const body = buildRun(firstRun(p0), text, null, null);
+  const open = (p0.match(/^<w:p\b[^>]*>/) || ['<w:p>'])[0];
+  return open + pPr + body + '</w:p>';
+}
+
+function splitBody(xml) {
+  const m = /<w:body\b[^>]*>/.exec(xml);
+  if (!m) throw new Error('w:body not found');
+  const start = m.index + m[0].length;
+  const close = xml.indexOf('</w:body>', start);
+  if (close < 0) throw new Error('w:body end not found');
+  return { prefix: xml.slice(0, start), body: xml.slice(start, close), suffix: xml.slice(close) };
+}
+
+function topLevelNodes(body) {
+  const nodes = [];
+  const token = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([^\s>/]+)([^>]*?)(\/?)>/g;
+  let depth = 0;
+  let start = -1;
+  let m;
+  while ((m = token.exec(body))) {
+    if (m[2] === undefined) continue; // comment, PI or CDATA
+    const closing = m[1] === '/';
+    const selfClosing = m[4] === '/';
+    if (!closing && depth === 0) start = m.index;
+    if (closing) depth -= 1;
+    else if (!selfClosing) depth += 1;
+    if (depth === 0 && start >= 0) {
+      nodes.push({ start, end: token.lastIndex, xml: body.slice(start, token.lastIndex) });
+      start = -1;
+    }
+  }
+  return nodes;
+}
+
+function numberParagraphs(nodes) {
+  let next = 0;
+  for (const node of nodes) {
+    node.paras = paraList(node.xml).map((p) => ({ ...p, index: next++ }));
+  }
+  return next;
+}
+
+function rebuildBody(xml, spec, contentXml) {
+  const { prefix, body, suffix } = splitBody(xml);
+  const nodes = topLevelNodes(body);
+  const totalParas = numberParagraphs(nodes);
+  if (totalParas === 0) throw new Error('master has no paragraphs');
+  const keepUntil = Math.max(0, spec.keep_until || 0);
+  let cutoff = nodes.length - 1;
+  let seen = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const count = nodes[i].paras.length;
+    if (seen + count > keepUntil) { cutoff = i; break; }
+    seen += count;
+  }
+  const kept = [];
+  const sectPr = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (/^<w:sectPr[\s>]/.test(nodes[i].xml)) sectPr.push(nodes[i].xml);
+  }
+  for (let i = 0; i <= cutoff && i < nodes.length; i++) {
+    const node = nodes[i];
+    if (/^<w:sectPr[\s>]/.test(node.xml)) continue;
+    kept.push(subtitleIn(node, spec.subtitle));
+  }
+  return prefix + kept.join('') + contentXml + sectPr.join('') + suffix;
+}
+
+function subtitleIn(node, subtitle) {
+  if (!subtitle) return node.xml;
+  const target = node.paras.find((p) => p.index === subtitle.index);
+  if (!target) return node.xml;
+  const p0 = node.xml.slice(target.start, target.end);
+  return node.xml.slice(0, target.start) + subtitlePara(p0, subtitle.text) + node.xml.slice(target.end);
 }
 
 function main() {
@@ -188,42 +317,26 @@ function main() {
 
   const entries = readZip(src);
   const docIdx = entries.findIndex((e) => e.name === 'word/document.xml');
+  if (docIdx < 0) throw new Error('word/document.xml not found in ' + src);
   const xml = entries[docIdx].data.toString('utf8');
   const paras = paraList(xml);
   console.log('master paragraphs:', paras.length);
 
-  const keepUntil = spec.keep_until || 0;
   const templates = {};
   const baseRuns = {};
   for (const [kind, idx] of Object.entries(spec.templates)) {
+    if (!paras[idx]) throw new Error('template paragraph index out of range: ' + idx);
     templates[kind] = paras[idx].text;
     baseRuns[kind] = firstRun(paras[idx].text);
   }
 
-  // subtitle
-  let subtitleXml = null;
-  if (spec.subtitle) {
-    const p0 = paras[spec.subtitle.index].text;
-    const pPr = (p0.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
-    const base = firstRun(p0);
-    const body = buildRun(base, spec.subtitle.text, null, null);
-    const open = (p0.match(/^<w:p\b[^>]*>/) || ['<w:p>'])[0];
-    subtitleXml = open + pPr + body + '</w:p>';
-  }
-
-  const head = xml.slice(0, paras[keepUntil].end);
-  const tail = xml.slice(paras[paras.length - 1].end);
-  const headParts = [];
-  for (let i = 0; i <= keepUntil; i++) {
-    headParts.push(i === (spec.subtitle ? spec.subtitle.index : -1) ? subtitleXml : paras[i].text);
-  }
-
+  const relFor = makeRelProvider(entries);
   const kwn = new Set(spec.keep_with_next || []);
   const contentXml = spec.content
-    .map(([kind, segs]) => makePara(templates[kind], baseRuns[kind], segs, kwn.has(kind)))
+    .map(([kind, segs]) => makePara(templates[kind], baseRuns[kind], segs, kwn.has(kind), relFor))
     .join('');
 
-  const newXml = xml.slice(0, paras[0].start) + headParts.join('') + contentXml + tail;
+  const newXml = rebuildBody(xml, spec, contentXml);
   entries[docIdx] = { name: 'word/document.xml', data: Buffer.from(newXml, 'utf8') };
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   writeZip(out, entries);
