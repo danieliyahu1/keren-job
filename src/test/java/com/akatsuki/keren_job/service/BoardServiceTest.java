@@ -41,7 +41,7 @@ class BoardServiceTest {
         service.setAutoApply("u1", true);
         Job job = new Job("j1", "u1", "Backend Engineer", "Acme", "https://x.test/1",
                 JobStatus.APPLIED, "Submitted", Instant.now(), Instant.now());
-        store.createJob(job);
+        store.saveJob(job);
 
         BoardService.Board board = service.board("u1").orElseThrow();
 

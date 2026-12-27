@@ -55,15 +55,31 @@ public class BoardService {
     }
 
     private static void validateCv(String filename, byte[] content) {
+        requirePresent(filename, content);
+        requireDocxExtension(filename);
+        requireAllowedSize(content);
+        requireDocxMagic(content);
+    }
+
+    private static void requirePresent(String filename, byte[] content) {
         if (filename == null || filename.isBlank() || content == null || content.length == 0) {
             throw new UserMessageException("Choose a DOCX file to upload.");
         }
+    }
+
+    private static void requireDocxExtension(String filename) {
         if (!filename.toLowerCase(Locale.ROOT).endsWith(".docx")) {
             throw new UserMessageException("Upload your CV as a .docx file.");
         }
+    }
+
+    private static void requireAllowedSize(byte[] content) {
         if (content.length > MAX_CV_BYTES) {
             throw new UserMessageException("The CV is too large (max 10 MB).");
         }
+    }
+
+    private static void requireDocxMagic(byte[] content) {
         if (content.length < 2 || content[0] != 'P' || content[1] != 'K') {
             throw new UserMessageException("This DOCX file could not be read. Try another file.");
         }
