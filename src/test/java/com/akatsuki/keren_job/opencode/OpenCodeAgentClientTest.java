@@ -1,6 +1,7 @@
 package com.akatsuki.keren_job.opencode;
 
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Form;
+import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Interrupt;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -39,6 +40,11 @@ class OpenCodeAgentClientTest {
     private volatile boolean narratedToolMessageFirst;
     private volatile String errorMessageJson;
     private volatile String formJson = "{}";
+    private volatile boolean waitBlocks;
+    private volatile int waitStatus = 204;
+    private volatile int interruptStatus = 200;
+    private volatile String interruptBody = "{\"interrupted\":true}";
+    private final List<String> interruptedSessions = new CopyOnWriteArrayList<>();
     private final java.util.concurrent.atomic.AtomicInteger messageCalls =
             new java.util.concurrent.atomic.AtomicInteger();
 
@@ -210,8 +216,45 @@ class OpenCodeAgentClientTest {
         assertThat(promptBodies).hasSize(2);
     }
 
-    private boolean isExpectedAuthorization(String header) {
-        String expected = "Basic " + Base64.getEncoder()
+    @Test
+    @DisplayName("a turn that outlives the budget it was given throws a timeout naming that budget")
+    void turnOutlivingItsBudgetTimesOut() {
+        assertThatThrownBy(() -> client.await("ses_test", null, 1))
+                .isInstanceOf(OpenCodeAgentClient.TurnTimeoutException.class)
+                .hasMessageContaining("within 1s");
+    }
+
+    @Test
+    @DisplayName("interrupt posts to the interrupt route and reports the running turn was stopped")
+    void interruptStopsTheRunningTurn() {
+        assertThat(client.interrupt("ses_test")).isEqualTo(Interrupt.STOPPED);
+        assertThat(interruptedSessions).containsExactly("/api/session/ses_test/interrupt");
+    }
+
+    @Test
+    @DisplayName("interrupt says what it knows: a gone session was not running, a failed call is unknown")
+    void interruptReportsWhatItKnows() {
+        interruptStatus = 404;
+        assertThat(client.interrupt("ses_test")).isEqualTo(Interrupt.NOT_RUNNING);
+
+        interruptStatus = 500;
+        assertThat(client.interrupt("ses_test")).isEqualTo(Interrupt.UNKNOWN);
+    }
+
+    @Test
+    @DisplayName("awaitIdle reports idle, still busy and a failed wait differently")
+    void awaitIdleFollowsTheSession() {
+        assertThat(client.awaitIdle("ses_test", 1)).isTrue();
+
+        waitBlocks = true;
+        assertThat(client.awaitIdle("ses_test", 1)).isFalse();
+
+        waitBlocks = false;
+        waitStatus = 500;
+        assertThat(client.awaitIdle("ses_test", 1)).isFalse();
+    }
+
+    private boolean isExpectedAuthorization(String header) {        String expected = "Basic " + Base64.getEncoder()
                 .encodeToString("opencode:testpass".getBytes(StandardCharsets.UTF_8));
         return expected.equals(header);
     }
@@ -290,11 +333,27 @@ class OpenCodeAgentClientTest {
             }
             return;
         }
+        if ("POST".equals(method) && path.endsWith("/interrupt")) {
+            interruptedSessions.add(path);
+            send(exchange, interruptStatus, interruptStatus == 404 ? "{}" : interruptBody);
+            return;
+        }
         if ("POST".equals(method) && path.endsWith("/wait")) {
-            send(exchange, 204, "");
+            if (waitBlocks) {
+                sleep(2500);
+            }
+            send(exchange, waitStatus, waitStatus == 204 ? "" : "{}");
             return;
         }
         send(exchange, 404, "{}");
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void send(HttpExchange exchange, int status, String body) throws IOException {
