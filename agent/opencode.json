@@ -17,8 +17,7 @@
           "chromium",
           "--headless",
           "--no-sandbox",
-          "--user-data-dir",
-          "/tmp/playwright-profile",
+          "--isolated",
           "--output-dir",
           "/tmp/playwright-output"
         ],

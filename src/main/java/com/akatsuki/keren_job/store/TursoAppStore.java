@@ -120,7 +120,9 @@ public class TursoAppStore implements AppStore {
                             + "content BLOB NOT NULL, updated_at TEXT NOT NULL)",
                     "CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT, "
                             + "company TEXT, url TEXT, status TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL, "
-                            + "updated_at TEXT NOT NULL)")) {
+                            + "updated_at TEXT NOT NULL)",
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_applied_url ON jobs(user_id, url) "
+                            + "WHERE status = 'APPLIED' AND url IS NOT NULL")) {
                 sql.execute(statement, List.of());
             }
             schemaReady = true;

@@ -7,7 +7,6 @@ import com.akatsuki.keren_job.domain.JobStatus;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import com.akatsuki.keren_job.store.AppStore;
-import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,15 +18,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Set;
+import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Hourly worker: for each opted-in user with a saved CV, run one agent turn
- * that finds a job, tailors the CV, applies, and records the outcome.
+ * that finds a new job, tailors the CV, applies, and records the outcome.
+ * Turns run one at a time so the shared browser sidecar never contends.
  */
 @Slf4j
 @Service
@@ -37,8 +35,7 @@ public class AutoApplyService {
     private final OpenCodeAgentClient agent;
     private final Path cvDir;
     private final Clock clock;
-    private final Set<String> running = ConcurrentHashMap.newKeySet();
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final AtomicBoolean running = new AtomicBoolean(false);
 
     @Autowired
     public AutoApplyService(AppStore store, OpenCodeAgentClient agent,
@@ -53,14 +50,18 @@ public class AutoApplyService {
         this.clock = clock;
     }
 
-    /** Starts one turn per due user; a user whose previous turn is still running is skipped. */
+    /** Runs this hour's turns; skips the hour when the previous run is still going. */
     public void runDue() {
-        for (Account account : store.autoApplyAccounts()) {
-            if (!running.add(account.id())) {
-                log.info("Auto-apply already running for user {}, skipping this hour", account.id());
-                continue;
+        if (!running.compareAndSet(false, true)) {
+            log.info("Auto-apply is still running from the previous hour, skipping this hour");
+            return;
+        }
+        try {
+            for (Account account : store.autoApplyAccounts()) {
+                runOne(account);
             }
-            executor.execute(() -> runOne(account));
+        } finally {
+            running.set(false);
         }
     }
 
@@ -69,13 +70,21 @@ public class AutoApplyService {
         Instant now = clock.instant();
         String jobId = UUID.randomUUID().toString();
         store.saveJob(new Job(jobId, account.id(), "", "", "", JobStatus.FOUND, "", now, now));
-        ApplicationResult result = runAgent(account, cv);
-        Job finished = new Job(jobId, account.id(), result.title(), result.company(), result.url(),
-                result.status(), result.reason(), now, clock.instant());
-        store.saveJob(finished);
-        log.info("Auto-apply finished userId={} status={} title={}",
-                account.id(), result.status(), result.title());
-        return finished;
+        try {
+            ApplicationResult result = runAgent(account, cv);
+            if (result.status() == JobStatus.APPLIED && alreadyApplied(account.id(), result.url())) {
+                result = ApplicationResult.blocked("Already applied to this posting.");
+            }
+            Job finished = new Job(jobId, account.id(), result.title(), result.company(), result.url(),
+                    result.status(), result.reason(), now, clock.instant());
+            store.saveJob(finished);
+            log.info("Auto-apply finished userId={} status={} title={}",
+                    account.id(), result.status(), result.title());
+            return finished;
+        } catch (RuntimeException e) {
+            log.error("Auto-apply crashed for user {}", account.id(), e);
+            return recordBlocked(jobId, account.id(), "Auto-apply failed: " + e.getMessage(), now);
+        }
     }
 
     private void runOne(Account account) {
@@ -83,21 +92,41 @@ public class AutoApplyService {
             store.findCv(account.id()).ifPresent(cv -> applyFor(account, cv));
         } catch (RuntimeException e) {
             log.error("Auto-apply crashed for user {}", account.id(), e);
-        } finally {
-            running.remove(account.id());
         }
+    }
+
+    private boolean alreadyApplied(String userId, String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        String target = url.trim();
+        return appliedPostings(userId).stream().anyMatch(job -> job.url().trim().equals(target));
+    }
+
+    private List<Job> appliedPostings(String userId) {
+        return store.jobsForUser(userId).stream()
+                .filter(job -> job.status() == JobStatus.APPLIED && job.url() != null && !job.url().isBlank())
+                .toList();
+    }
+
+    private Job recordBlocked(String jobId, String userId, String reason, Instant createdAt) {
+        Job blocked = new Job(jobId, userId, "", "", "", JobStatus.BLOCKED, reason, createdAt, clock.instant());
+        try {
+            store.saveJob(blocked);
+        } catch (RuntimeException saveError) {
+            log.error("Could not record blocked job {} for user {}", jobId, userId, saveError);
+        }
+        return blocked;
     }
 
     private ApplicationResult runAgent(Account account, CvFile cv) {
         Path dir = cvDir.resolve(account.id());
         String sessionId = null;
         try {
-            Files.createDirectories(dir);
-            Path master = dir.resolve(cv.filename());
-            Files.write(master, cv.content());
+            Path master = stageCv(dir, cv);
             sessionId = agent.createSession();
             String baseline = agent.latestAssistantMessageId(sessionId);
-            agent.prompt(sessionId, AutoApplyPrompts.prompt(master));
+            agent.prompt(sessionId, AutoApplyPrompts.prompt(master, appliedPostings(account.id())));
             return toResult(agent.await(sessionId, baseline));
         } catch (IOException e) {
             return ApplicationResult.blocked("Could not prepare the CV: " + e.getMessage());
@@ -112,10 +141,21 @@ public class AutoApplyService {
         }
     }
 
-    private static void cleanup(Path dir) {
-        if (Files.exists(dir) && !FileSystemUtils.deleteRecursively(dir.toFile())) {
-            log.warn("Could not clean up CV work directory {}", dir);
-        }
+    private static Path stageCv(Path dir, CvFile cv) throws IOException {
+        Files.createDirectories(dir);
+        Path master = dir.resolve(cv.filename());
+        Files.write(master, cv.content());
+        openForSidecar(dir);
+        openForSidecar(dir.resolve("tailored"));
+        master.toFile().setReadable(true, false);
+        return master;
+    }
+
+    /** The sidecar runs as a different uid, so it must be able to write tailored copies here. */
+    private static void openForSidecar(Path dir) throws IOException {
+        Files.createDirectories(dir);
+        dir.toFile().setWritable(true, false);
+        dir.toFile().setExecutable(true, false);
     }
 
     private static ApplicationResult toResult(Outcome outcome) {
@@ -126,9 +166,9 @@ public class AutoApplyService {
         };
     }
 
-    @PreDestroy
-    void shutdown() {
-        executor.shutdownNow();
-        running.clear();
+    private static void cleanup(Path dir) {
+        if (Files.exists(dir) && !FileSystemUtils.deleteRecursively(dir.toFile())) {
+            log.warn("Could not clean up CV work directory {}", dir);
+        }
     }
 }

@@ -47,7 +47,7 @@ class TursoAppStoreTest {
 
         Account created = store.createAccount("u1", "a@b.c", "hash", now);
         assertThat(created.autoApply()).isFalse();
-        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE TABLE")).count()).isEqualTo(3);
+        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE ")).count()).isEqualTo(4);
 
         sql.result = List.of(List.of("u1", "a@b.c", "hash", 1L));
         Optional<Account> found = store.findAccountByEmail("a@b.c");
@@ -57,7 +57,7 @@ class TursoAppStoreTest {
         assertThat(query.sql()).contains("WHERE email = ?");
         assertThat(query.args()).containsExactly("a@b.c");
         // schema is not recreated on later calls
-        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE TABLE")).count()).isEqualTo(3);
+        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE ")).count()).isEqualTo(4);
     }
 
     @Test
