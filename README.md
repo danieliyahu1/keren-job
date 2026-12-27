@@ -8,7 +8,10 @@ Describe a job in plain language; an agent searches HireMe and returns matches.
 
 One pod, two containers: a Spring Boot UI/API and a headless OpenCode agent
 runtime. The app never searches a job board itself — it asks the agent, and the
-agent calls HireMe's public JSON API. The image carries no browser.
+agent calls HireMe's public JSON API. The agent image also carries Playwright
+Chromium: anonymous visitors can search, tailor a CV and ask the agent to apply,
+while signed-in users can save a master CV, switch on hourly auto-apply and follow
+each application on their board.
 
 ## Architecture
 
@@ -50,7 +53,7 @@ flowchart TB
 | Container | Image | Role |
 |---|---|---|
 | `app` | `ghcr.io/danieliyahu1/keren-job` | Spring Boot 4 UI/API on `:8080`; operational endpoints on `:9090` |
-| `opencode` | `ghcr.io/danieliyahu1/keren-job-opencode` | `opencode serve` on `:4096`: the agent runtime with the `hiremetech-jobs` skill |
+| `opencode` | `ghcr.io/danieliyahu1/keren-job-opencode` | `opencode serve` on `:4096`: the agent runtime with `hiremetech-jobs` and `job-application` skills plus Playwright Chromium |
 
 The containers share a pod so the app can reach OpenCode on loopback
 (`http://127.0.0.1:4096`); the port is never exposed through a Service. Both
@@ -133,12 +136,12 @@ src/main/java/com/akatsuki/keren_job/
 src/main/resources/
 ├── templates/          Thymeleaf index and HTMX fragments (pending, question, response, error)
 └── application.properties
-agent/                  opencode.json, AGENTS.md and the hiremetech-jobs skill
+agent/                  opencode.json, AGENTS.md, hiremetech-jobs and job-application skills
 deploy/                 namespace, Deployment, Services, ConfigMap, ExternalSecret,
                         VMServiceScrape, Grafana dashboard
 scripts/                manifest pinning and delivery-contract validation
 Dockerfile              multi-stage build for the Spring Boot app
-Dockerfile.opencode     OpenCode sidecar (no browser)
+Dockerfile.opencode     OpenCode sidecar with Playwright Chromium
 ```
 
 ## Run locally
@@ -161,9 +164,30 @@ docker compose up --build
 | `OPENCODE_BASE_URL` | app | Where the app reaches the OpenCode server |
 | `OPENCODE_AUTO_START` | app | Keep `false` in containers; the runtime owns its lifecycle |
 | `OPENCODE_TIMEOUT_SECONDS` | app | Agent turn budget for a search (default 600) |
+| `TURSO_DATABASE_URL` | app | Turso/libSQL database for accounts, CVs and jobs; empty falls back to in-memory |
+| `TURSO_AUTH_TOKEN` | app | Turso auth token (from OCI Vault in the cluster) |
+| `AUTO_APPLY_ENABLED` | app | `true` enables the hourly auto-apply worker (default `false`) |
+| `AUTO_APPLY_CRON` | app | Worker schedule, default `0 0 * * * *` (UTC) |
+| `CV_DIR` | app | Shared directory where the CV is staged for the agent (`/data/cv` in the pod) |
 | `PORT`, `METRICS_PORT` | app | Public HTTP port (8080) and internal actuator port (9090) |
 
 The committed `.env` is gitignored. Never commit real credentials.
+
+## Saved users and auto-apply
+
+- **Anonymous:** search, one-off CV tailoring, and can ask the agent in chat to
+  apply with an uploaded CV. Nothing is stored.
+- **Signed in** (`/login`, email + password): upload a master `.docx` CV and turn
+  on auto-apply. Every hour the server worker gives each opted-in user one
+  `AUTO_APPLY` turn: the agent finds one matching HireMe job, tailors the CV with
+  the `job-application` skill, fills the public form, submits, and records
+  `Applied` or `Blocked` on the user's board (`/board`).
+- Same guardrails as the VM job searcher: no accounts, no CAPTCHA/bot gates,
+  Greenhouse excluded, employer no-AI clauses block, truthful CV, tailored copies
+  deleted after the attempt. A user whose previous run is still going is skipped
+  for that hour.
+- Without `TURSO_DATABASE_URL` the app uses an in-memory store (local dev/tests);
+  saved data is lost on restart.
 
 ## Tests
 
@@ -236,8 +260,13 @@ URL can spend your model quota.
   into Cloudflare's 100 s limit on `POST /api/tailor`.
 - HireMe is the only source: a rate limit (HTTP 429) or an API error fails the
   whole search. There is no fallback board.
-- `Dockerfile.opencode` installs the OpenCode CLI without a version pin, so a
-  rebuild follows upstream releases. Pin it if you need reproducible rebuilds.
+- `Dockerfile.opencode` installs the OpenCode CLI and Playwright without a version
+  pin, so a rebuild follows upstream releases. Pin them if you need reproducible
+  rebuilds.
+- Auto-apply is limited to non-authenticated forms that need no CAPTCHA or
+  employer-prohibited AI answers; everything else is recorded as `Blocked` with
+  the reason. One hourly agent run per user can take several minutes and the
+  sidecar Chromium raises its memory ceiling.
 - A browser's OpenCode conversation lives in memory; after 30 idle minutes the
   next search starts a fresh OpenCode session, so earlier turns are forgotten.
 - A search from a second tab waits for the search already running for that

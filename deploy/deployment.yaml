@@ -58,6 +58,16 @@ spec:
                 secretKeyRef:
                   name: kerenjob-secrets
                   key: opencode-password
+            - name: TURSO_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: kerenjob-secrets
+                  key: turso-database-url
+            - name: TURSO_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kerenjob-secrets
+                  key: turso-auth-token
           resources:
             requests:
               cpu: 100m
@@ -97,6 +107,8 @@ spec:
           volumeMounts:
             - name: app-tmp
               mountPath: /tmp
+            - name: data
+              mountPath: /data
 
         - name: opencode
           image: ghcr.io/danieliyahu1/keren-job-opencode:sha-b58e6ce9108f54545a05c0d0069a9da8a8503779@sha256:65094e449e6c4c2ce1c490521f6565fccd4b0060f51f1b340f4e2df1dd8f7fd2
@@ -119,11 +131,11 @@ spec:
                   key: opencode-password
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
-            limits:
-              cpu: 500m
+              cpu: 250m
               memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1536Mi
           # The CLI keeps its state on the mounted emptyDirs. It is unprivileged:
           # the image runs as the numeric non-root user below, with no capabilities.
           securityContext:
@@ -155,6 +167,8 @@ spec:
               mountPath: /tmp
             - name: opencode-state
               mountPath: /home/opencode/.local/share/opencode
+            - name: data
+              mountPath: /data
       volumes:
         - name: app-tmp
           emptyDir:
@@ -163,5 +177,10 @@ spec:
           emptyDir:
             sizeLimit: 64Mi
         - name: opencode-state
+          emptyDir:
+            sizeLimit: 128Mi
+        # Shared between both containers: the app stages each user's master CV
+        # under /data/cv and the agent reads it there during AUTO_APPLY.
+        - name: data
           emptyDir:
             sizeLimit: 128Mi
