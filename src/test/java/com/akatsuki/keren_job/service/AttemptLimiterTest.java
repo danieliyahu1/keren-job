@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -18,29 +19,15 @@ class AttemptLimiterTest {
     private final MutableClock clock = new MutableClock(Instant.parse("2026-12-27T10:00:00Z"));
 
     @Test
-    @DisplayName("the key is free until its last attempt, then blocked")
-    void blocksAtTheLimit() {
-        AttemptLimiter limiter = new AttemptLimiter(3, WINDOW, clock);
+    @DisplayName("an email gets its attempts, and the block lifts once the window has passed")
+    void blocksAtTheLimitAndLiftsAfterTheWindow() {
+        AttemptLimiter limiter = limiter(2);
 
-        limiter.record("a@b.c");
-        limiter.record("a@b.c");
-        assertThat(limiter.isBlocked("a@b.c")).isFalse();
-
-        limiter.record("a@b.c");
-        assertThat(limiter.isBlocked("a@b.c")).isTrue();
-    }
-
-    @Test
-    @DisplayName("the block lifts once the window has passed")
-    void unblocksAfterTheWindow() {
-        AttemptLimiter limiter = new AttemptLimiter(2, WINDOW, clock);
-        limiter.record("a@b.c");
-        limiter.record("a@b.c");
-        assertThat(limiter.isBlocked("a@b.c")).isTrue();
+        assertThat(useUp(limiter, "a@b.c", 1)).isFalse();
+        assertThat(useUp(limiter, "a@b.c", 1)).isTrue();
 
         clock.advance(Duration.ofMinutes(14));
         assertThat(limiter.isBlocked("a@b.c")).isTrue();
-
         clock.advance(Duration.ofMinutes(2));
         assertThat(limiter.isBlocked("a@b.c")).isFalse();
     }
@@ -48,40 +35,42 @@ class AttemptLimiterTest {
     @Test
     @DisplayName("attempts that fall out of the window stop counting")
     void oldAttemptsDoNotCount() {
-        AttemptLimiter limiter = new AttemptLimiter(2, WINDOW, clock);
+        AttemptLimiter limiter = limiter(2);
         limiter.record("a@b.c");
+
         clock.advance(Duration.ofMinutes(10));
-        limiter.record("a@b.c");
-        assertThat(limiter.isBlocked("a@b.c")).isTrue();
+        assertThat(useUp(limiter, "a@b.c", 1)).isTrue();
 
         clock.advance(Duration.ofMinutes(6));
-        assertThat(limiter.isBlocked("a@b.c")).isFalse();
-        limiter.record("a@b.c");
-        assertThat(limiter.isBlocked("a@b.c")).isTrue();
+        assertThat(limiter.isBlocked("a@b.c")).as("the first attempt is now out of the window").isFalse();
+        assertThat(useUp(limiter, "a@b.c", 1)).as("two attempts are inside it again").isTrue();
     }
 
     @Test
-    @DisplayName("clearing a key forgets its attempts, and keys are counted apart")
-    void clearAndIndependentKeys() {
-        AttemptLimiter limiter = new AttemptLimiter(1, WINDOW, clock);
-
+    @DisplayName("clearing one key forgets it, leaves the other keys alone, and tolerates a missing key")
+    void clearingForgetsOneKey() {
+        AttemptLimiter limiter = limiter(1);
         limiter.record("a@b.c");
-        assertThat(limiter.isBlocked("a@b.c")).isTrue();
-        assertThat(limiter.isBlocked("other@b.c")).isFalse();
+        limiter.record("other@b.c");
+        limiter.record(null);
 
         limiter.clear("a@b.c");
-        assertThat(limiter.isBlocked("a@b.c")).isFalse();
+        limiter.clear(null);
+
+        assertThat(List.of(limiter.isBlocked("a@b.c"), limiter.isBlocked("other@b.c"), limiter.isBlocked(null)))
+                .containsExactly(false, true, false);
     }
 
-    @Test
-    @DisplayName("a missing key is counted like any other instead of failing")
-    void nullKeyIsUsable() {
-        AttemptLimiter limiter = new AttemptLimiter(1, WINDOW, clock);
+    private AttemptLimiter limiter(int maxAttempts) {
+        return new AttemptLimiter(maxAttempts, WINDOW, clock);
+    }
 
-        limiter.record(null);
-        assertThat(limiter.isBlocked(null)).isTrue();
-        limiter.clear(null);
-        assertThat(limiter.isBlocked(null)).isFalse();
+    /** Records {@code times} attempts on the key and reports whether it is blocked after them. */
+    private static boolean useUp(AttemptLimiter limiter, String key, int times) {
+        for (int attempt = 0; attempt < times; attempt++) {
+            limiter.record(key);
+        }
+        return limiter.isBlocked(key);
     }
 
     /** A clock the test moves forward by hand. */

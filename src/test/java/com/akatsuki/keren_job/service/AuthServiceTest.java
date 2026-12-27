@@ -6,12 +6,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AuthServiceTest {
 
     private static final String ADDRESS = "203.0.113.7";
+    private static final String WRONG_PASSWORD = "wrong-password";
+    private static final String RIGHT_PASSWORD = "password123";
 
     private InMemoryAppStore store;
     private AuthService authService;
@@ -25,18 +30,18 @@ class AuthServiceTest {
     @Test
     @DisplayName("registration creates an account with a normalized email and a hashed password")
     void registrationCreatesAccount() {
-        Account account = authService.register("  User@Example.COM ", "password123", ADDRESS);
+        Account account = authService.register("  User@Example.COM ", RIGHT_PASSWORD, ADDRESS);
 
         assertThat(account.email()).isEqualTo("user@example.com");
         assertThat(account.autoApply()).isFalse();
-        assertThat(account.passwordHash()).isNotEqualTo("password123").startsWith("$2");
+        assertThat(account.passwordHash()).isNotEqualTo(RIGHT_PASSWORD).startsWith("$2");
         assertThat(store.findAccountByEmail("user@example.com")).contains(account);
     }
 
     @Test
     @DisplayName("registering an existing email is rejected instead of overwriting it")
     void duplicateRegistrationIsRejected() {
-        authService.register("user@example.com", "password123", ADDRESS);
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
 
         assertThatThrownBy(() -> authService.register("USER@example.com", "password456", ADDRESS))
                 .isInstanceOf(UserMessageException.class)
@@ -46,9 +51,9 @@ class AuthServiceTest {
     @Test
     @DisplayName("a returning user signs in to the same account")
     void returningUserSignsIn() {
-        Account first = authService.register("user@example.com", "password123", ADDRESS);
+        Account first = authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
 
-        Account second = authService.login("USER@example.com", "password123", ADDRESS);
+        Account second = authService.login("USER@example.com", RIGHT_PASSWORD, ADDRESS);
 
         assertThat(second.id()).isEqualTo(first.id());
     }
@@ -56,105 +61,115 @@ class AuthServiceTest {
     @Test
     @DisplayName("a wrong password or unknown email gets the same rejection")
     void wrongCredentialsAreRejected() {
-        authService.register("user@example.com", "password123", ADDRESS);
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
 
-        assertThatThrownBy(() -> authService.login("user@example.com", "different123", ADDRESS))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage("Wrong email or password.");
-        assertThatThrownBy(() -> authService.login("other@example.com", "password123", ADDRESS))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage("Wrong email or password.");
+        assertThat(failedSignIns("user@example.com", WRONG_PASSWORD, ADDRESS, 1))
+                .containsExactly("Wrong email or password.");
+        assertThat(failedSignIns("nobody@example.com", RIGHT_PASSWORD, ADDRESS, 1))
+                .containsExactly("Wrong email or password.");
     }
 
     @Test
     @DisplayName("invalid email shapes and short passwords get clear messages")
     void inputValidation() {
-        assertRejected("not-an-email", "password123", "Enter a valid email.");
-        assertRejected("a@b", "password123", "Enter a valid email.");
-        assertRejected("a@b.", "password123", "Enter a valid email.");
-        assertRejected("a b@c.d", "password123", "Enter a valid email.");
+        assertRejected("not-an-email", RIGHT_PASSWORD, "Enter a valid email.");
+        assertRejected("a@b", RIGHT_PASSWORD, "Enter a valid email.");
+        assertRejected("a@b.", RIGHT_PASSWORD, "Enter a valid email.");
+        assertRejected("a b@c.d", RIGHT_PASSWORD, "Enter a valid email.");
         assertRejected("user@example.com", "short", "Use at least 8 characters for the password.");
         assertRejected(null, null, "Enter a valid email.");
     }
 
     @Test
-    @DisplayName("five wrong passwords for one email stop even the right password")
-    void repeatedFailuresAreThrottled() {
-        authService.register("user@example.com", "password123", ADDRESS);
+    @DisplayName("a successful sign-in clears the email's failures, and five in a row lock it")
+    void failuresCountUntilASignInSucceeds() {
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
+        failedSignIns("user@example.com", WRONG_PASSWORD, ADDRESS, 4);
 
-        for (int attempt = 0; attempt < 5; attempt++) {
-            assertThatThrownBy(() -> authService.login("user@example.com", "wrong-password", ADDRESS))
-                    .isInstanceOf(UserMessageException.class)
-                    .hasMessage("Wrong email or password.");
-        }
-
-        assertThatThrownBy(() -> authService.login("user@example.com", "password123", ADDRESS))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage(AuthService.TOO_MANY_SIGN_INS);
-    }
-
-    @Test
-    @DisplayName("a sign-in that succeeds clears the email's failures")
-    void successClearsFailures() {
-        authService.register("user@example.com", "password123", ADDRESS);
-
-        for (int attempt = 0; attempt < 4; attempt++) {
-            assertThatThrownBy(() -> authService.login("user@example.com", "wrong-password", ADDRESS))
-                    .isInstanceOf(UserMessageException.class);
-        }
-        assertThat(authService.login("user@example.com", "password123", ADDRESS).email())
+        assertThat(authService.login("user@example.com", RIGHT_PASSWORD, ADDRESS).email())
                 .isEqualTo("user@example.com");
 
-        for (int attempt = 0; attempt < 4; attempt++) {
-            assertThatThrownBy(() -> authService.login("user@example.com", "wrong-password", ADDRESS))
-                    .isInstanceOf(UserMessageException.class)
-                    .hasMessage("Wrong email or password.");
-        }
+        assertThat(failedSignIns("user@example.com", WRONG_PASSWORD, ADDRESS, 5)).hasSize(5);
+        assertThat(failedSignIns("user@example.com", RIGHT_PASSWORD, ADDRESS, 1))
+                .containsExactly(AuthService.TOO_MANY_SIGN_INS);
     }
 
     @Test
     @DisplayName("one email being throttled leaves the other accounts alone")
     void throttleIsPerEmail() {
-        authService.register("user@example.com", "password123", ADDRESS);
-        authService.register("other@example.com", "password123", ADDRESS);
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
+        authService.register("other@example.com", RIGHT_PASSWORD, ADDRESS);
+        failedSignIns("user@example.com", WRONG_PASSWORD, ADDRESS, 5);
 
-        for (int attempt = 0; attempt < 5; attempt++) {
-            assertThatThrownBy(() -> authService.login("user@example.com", "wrong-password", ADDRESS))
-                    .isInstanceOf(UserMessageException.class);
-        }
-
-        assertThat(authService.login("other@example.com", "password123", ADDRESS).email())
+        assertThat(authService.login("other@example.com", RIGHT_PASSWORD, ADDRESS).email())
                 .isEqualTo("other@example.com");
     }
 
     @Test
-    @DisplayName("twenty failures from one address stop sign-ins for any email")
+    @DisplayName("twenty failed sign-ins from one address stop it for any email")
     void throttleIsPerAddress() {
-        authService.register("user@example.com", "password123", ADDRESS);
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
 
         for (int attempt = 0; attempt < 20; attempt++) {
             String unknown = "nobody" + attempt + "@example.com";
-            assertThatThrownBy(() -> authService.login(unknown, "wrong-password", ADDRESS))
-                    .isInstanceOf(UserMessageException.class);
+            failedSignIns(unknown, WRONG_PASSWORD, ADDRESS, 1);
         }
 
-        assertThatThrownBy(() -> authService.login("user@example.com", "password123", ADDRESS))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage(AuthService.TOO_MANY_SIGN_INS);
+        assertThat(failedSignIns("user@example.com", RIGHT_PASSWORD, ADDRESS, 1))
+                .containsExactly(AuthService.TOO_MANY_SIGN_INS);
+    }
+
+    @Test
+    @DisplayName("a fumbled form does not count toward the sign-in lockout")
+    void malformedSignInsDoNotCount() {
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
+
+        assertThat(failedSignIns("user@example.com", "short", ADDRESS, 8))
+                .containsOnly("Use at least 8 characters for the password.");
+        assertThat(failedSignIns("not-an-email", RIGHT_PASSWORD, ADDRESS, 8))
+                .containsOnly("Enter a valid email.");
+
+        assertThat(authService.login("user@example.com", RIGHT_PASSWORD, ADDRESS).email())
+                .isEqualTo("user@example.com");
     }
 
     @Test
     @DisplayName("ten new accounts from one address are the limit for the hour")
     void registrationIsLimitedPerAddress() {
         for (int account = 0; account < 10; account++) {
-            authService.register("user" + account + "@example.com", "password123", ADDRESS);
+            authService.register("user" + account + "@example.com", RIGHT_PASSWORD, ADDRESS);
         }
 
-        assertThatThrownBy(() -> authService.register("one-more@example.com", "password123", ADDRESS))
+        assertThatThrownBy(() -> authService.register("one-more@example.com", RIGHT_PASSWORD, ADDRESS))
                 .isInstanceOf(UserMessageException.class)
                 .hasMessage(AuthService.TOO_MANY_ACCOUNTS);
-        assertThat(authService.register("elsewhere@example.com", "password123", "198.51.100.9").email())
+        assertThat(authService.register("elsewhere@example.com", RIGHT_PASSWORD, "198.51.100.9").email())
                 .isEqualTo("elsewhere@example.com");
+    }
+
+    @Test
+    @DisplayName("a fumbled sign-up form does not spend the address's quota")
+    void malformedSignUpsDoNotCount() {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            assertRejected("not-an-email-" + attempt, RIGHT_PASSWORD, "Enter a valid email.");
+        }
+
+        assertThat(authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS).email())
+                .isEqualTo("user@example.com");
+    }
+
+    /** Tries to sign in {@code times} times and returns the messages it got instead of an account. */
+    private List<String> failedSignIns(String email, String password, String address, int times) {
+        List<String> messages = new ArrayList<>();
+        for (int attempt = 0; attempt < times; attempt++) {
+            try {
+                authService.login(email, password, address);
+                messages.add("signed in");
+            } catch (UserMessageException e) {
+                messages.add(e.getMessage());
+            }
+        }
+        return messages;
     }
 
     private void assertRejected(String email, String password, String message) {

@@ -44,8 +44,9 @@ public class AuthService {
         if (registrationsByAddress.isBlocked(address)) {
             throw new UserMessageException(TOO_MANY_ACCOUNTS);
         }
-        registrationsByAddress.record(address);
         String normalized = verifyInput(email, password);
+        // Only a well-formed sign-up uses the quota: a fumbled email does not spend it.
+        registrationsByAddress.record(address);
         if (store.findAccountByEmail(normalized).isPresent()) {
             throw new UserMessageException("An account with this email already exists. Sign in instead.");
         }
@@ -53,8 +54,9 @@ public class AuthService {
     }
 
     /**
-     * Signs in, counting every failure against the email and the visitor's address.
-     * The refusals stay generic so a caller cannot learn whether an email has an account.
+     * Signs in, counting a real credential failure against the email and the visitor's address.
+     * Input the form rejects (a malformed email, a short password) is not a credential attempt and
+     * is left out of the count, so fumbling the form cannot lock anyone out.
      */
     public Account login(String email, String password, String clientAddress) {
         String normalized = normalize(email);
@@ -66,7 +68,7 @@ public class AuthService {
             Account account = signIn(email, password);
             failedByEmail.clear(normalized);
             return account;
-        } catch (UserMessageException e) {
+        } catch (WrongCredentials e) {
             failedByEmail.record(normalized);
             failedByAddress.record(address);
             throw e;
@@ -83,8 +85,16 @@ public class AuthService {
         return account;
     }
 
-    private static UserMessageException wrongCredentials() {
-        return new UserMessageException("Wrong email or password.");
+    private static WrongCredentials wrongCredentials() {
+        return new WrongCredentials();
+    }
+
+    /** The one failure that says the credentials are wrong, and the one that counts as an attempt. */
+    private static final class WrongCredentials extends UserMessageException {
+
+        private WrongCredentials() {
+            super("Wrong email or password.");
+        }
     }
 
     private static String addressKey(String clientAddress) {
