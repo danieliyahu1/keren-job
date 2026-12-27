@@ -232,12 +232,14 @@ The opencode image is rebuilt only when its inputs change
 (`Dockerfile.opencode`, `opencode-entrypoint.sh`, `agent/**`, or the workflow
 that builds and smoke-tests it), so app-only commits do not republish it.
 
-Secrets never live in Git. `deploy/externalsecret.yaml` names two OCI Vault
+Secrets never live in Git. `deploy/externalsecret.yaml` names four OCI Vault
 entries and the `oci-vault` ClusterSecretStore resolves them at runtime:
 
 ```
-k3s-01-kerenjob-opencode-api-key
-k3s-01-kerenjob-opencode-password
+kerenjob-opencode-api-key
+kerenjob-opencode-password
+kerenjob-turso-url
+kerenjob-turso-token
 ```
 
 The OpenCode V2 server always requires HTTP Basic auth (user `opencode`). If

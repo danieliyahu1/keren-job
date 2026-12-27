@@ -157,10 +157,10 @@ expect(
 );
 expect(externalSecret.includes("name: kerenjob-secrets"), "ExternalSecret must target kerenjob-secrets");
 for (const key of [
-  "k3s-01-kerenjob-opencode-api-key",
-  "k3s-01-kerenjob-opencode-password",
-  "k3s-01-kerenjob-turso-url",
-  "k3s-01-kerenjob-turso-token",
+  "kerenjob-opencode-api-key",
+  "kerenjob-opencode-password",
+  "kerenjob-turso-url",
+  "kerenjob-turso-token",
 ]) {
   expect(externalSecret.includes(key), `ExternalSecret must map vault entry ${key}`);
 }
