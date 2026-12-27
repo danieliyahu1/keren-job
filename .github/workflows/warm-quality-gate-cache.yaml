@@ -1,0 +1,62 @@
+# Populate the Maven cache the quality gate restores.
+#
+# quality-gate runs on pull_request_target, which GitHub gives a read-only
+# Actions cache token, so it cannot save a cache itself. This trusted push
+# workflow warms the same cache key with the project's test dependencies and
+# the command-line JaCoCo plugin the gate needs.
+name: warm-quality-gate-cache
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/quality-gate.yaml
+      - .github/workflows/warm-quality-gate-cache.yaml
+      - pom.xml
+      - scripts/quality_gate.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Same key as quality-gate.yaml. Keep the two in sync.
+      - name: Cache Maven repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-quality-gate-${{ runner.os }}-${{ hashFiles('pom.xml', 'scripts/quality_gate.py') }}
+
+      - name: Install Maven
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
+
+      - name: Warm Maven dependencies and JaCoCo
+        run: |
+          log="$RUNNER_TEMP/warm.log"
+          for attempt in 1 2 3 4; do
+            if mvn -B -ntp -q org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent test org.jacoco:jacoco-maven-plugin:0.8.12:report >"$log" 2>&1; then
+              echo "Quality gate Maven dependencies ready (attempt ${attempt})."
+              exit 0
+            fi
+            if [ "${attempt}" -lt 4 ]; then
+              delay=$((attempt * 10))
+              echo "::warning::Maven dependency download failed (attempt ${attempt}/4); retrying in ${delay}s."
+              sleep "${delay}"
+            fi
+          done
+          cat "$log"
+          exit 1

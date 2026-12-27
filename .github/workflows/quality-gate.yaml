@@ -22,8 +22,6 @@ on:
 permissions:
   contents: read
   pull-requests: write
-  # actions/cache needs this to reserve and save the Maven cache.
-  actions: write
 
 # One gate run per PR: a newer commit supersedes an in-flight run.
 concurrency:
@@ -58,15 +56,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # setup-java keys its Maven cache on pom.xml alone, but the gate resolves
-      # JaCoCo from the command line, so that cache never stored the plugin.
-      # Hash quality_gate.py (where the JaCoCo version is pinned) into the key
-      # so a cache hit contains the coverage tool the gate actually runs.
-      - name: Cache Maven repository
-        uses: actions/cache@v4
+      # The gate resolves JaCoCo from the command line, outside pom.xml, so
+      # hash quality_gate.py (where the version is pinned) into the key. The
+      # cache is populated by warm-quality-gate-cache.yaml on push to master:
+      # pull_request_target runs get a read-only cache token and cannot save.
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository
           key: maven-quality-gate-${{ runner.os }}-${{ hashFiles('pom.xml', 'scripts/quality_gate.py') }}
+          restore-keys: maven-quality-gate-${{ runner.os }}-
 
       # crapper calls `mvn` itself rather than the project wrapper.
       - name: Install Maven
