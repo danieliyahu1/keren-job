@@ -101,7 +101,9 @@ jobs:
             "$(cat /tmp/prompt.md)" > /tmp/review.md 2>/tmp/review.log || true
           echo "--- review ---"
           cat /tmp/review.md
-          if [ ! -s /tmp/review.md ]; then
+          # A blank answer is no answer: `-s` alone lets a file of blank lines
+          # through, and `gh pr comment` rejects a whitespace body.
+          if [ ! -s /tmp/review.md ] || [ -z "$(tr -d '[:space:]' < /tmp/review.md)" ]; then
             echo "--- review.log ---"
             cat /tmp/review.log
             echo "agent produced no review; skipping comment" >&2
