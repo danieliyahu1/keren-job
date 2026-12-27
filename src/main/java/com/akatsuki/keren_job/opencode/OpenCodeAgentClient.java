@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -33,6 +34,8 @@ import java.util.concurrent.TimeUnit;
 public class OpenCodeAgentClient {
 
     private static final long POLL_INTERVAL_MS = 500L;
+    /** Interrupt and idle-wait requests are control calls: they must not hang behind a stuck agent. */
+    private static final int CONTROL_TIMEOUT_SECONDS = 10;
 
     private final String baseUrl;
     private final int timeoutSeconds;
@@ -76,10 +79,40 @@ public class OpenCodeAgentClient {
 
     public record Option(String value, String label) {}
 
+    /** How a cancellation request went. */
+    public enum Interrupt {
+        /** A running turn was stopped. */
+        STOPPED,
+        /** Nothing was running: the session was idle, or already gone. */
+        NOT_RUNNING,
+        /** The request failed, so nothing is known about the turn. */
+        UNKNOWN
+    }
+
     /** Signals that the sidecar no longer knows the session, so the caller should recreate it. */
     public static class SessionNotFoundException extends RuntimeException {
         public SessionNotFoundException(String message) {
             super(message);
+        }
+    }
+
+    /** Signals that a turn did not finish inside the budget its caller gave it. */
+    public static class TurnTimeoutException extends RuntimeException {
+        private final String sessionId;
+        private final int timeoutSeconds;
+
+        public TurnTimeoutException(String sessionId, int timeoutSeconds) {
+            super("OpenCode session '" + sessionId + "' did not finish within " + timeoutSeconds + "s");
+            this.sessionId = sessionId;
+            this.timeoutSeconds = timeoutSeconds;
+        }
+
+        public String sessionId() {
+            return sessionId;
+        }
+
+        public int timeoutSeconds() {
+            return timeoutSeconds;
         }
     }
 
@@ -153,76 +186,110 @@ public class OpenCodeAgentClient {
      * the tool result and produces the real answer in a later step.</p>
      */
     public Outcome await(String sessionId, String baselineMessageId) {
-        long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(timeoutSeconds);
+        return await(sessionId, baselineMessageId, timeoutSeconds);
+    }
 
-        while (System.currentTimeMillis() < deadline) {
-            Form form = firstPendingForm(sessionId);
+    /**
+     * Waits for the turn to end inside the budget the caller gives it. A search
+     * passes the shared timeout; auto-apply passes its own longer one, because a
+     * single turn searches HireMe, tailors the CV and fills the application.
+     *
+     * @throws TurnTimeoutException when the budget runs out with the turn unfinished
+     */
+    public Outcome await(String sessionId, String baselineMessageId, int turnTimeoutSeconds) {
+        long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(turnTimeoutSeconds);
+
+        while (true) {
+            int readSeconds = readBudget(deadline, turnTimeoutSeconds);
+            Form form = firstPendingForm(sessionId, readSeconds);
             if (form != null) {
                 log.info("OpenCode session '{}' is waiting for a form reply formId='{}'", sessionId, form.id());
                 return new Outcome.Question(form);
             }
 
-            JsonNode message = latestAssistantMessage(sessionId);
-            if (message != null) {
-                String messageId = textOf(message, "id");
-                boolean isNew = baselineMessageId == null || !baselineMessageId.equals(messageId);
-                boolean finished = message.hasNonNull("finish")
-                        || message.path("time").hasNonNull("completed");
-                boolean toolCallStep = isToolCallStep(message);
-                if (isNew && finished && !toolCallStep) {
-                    String text = textParts(message);
-                    if (!text.isEmpty()) {
-                        return new Outcome.Answer(text);
-                    }
-                    if (message.hasNonNull("error")) {
-                        JsonNode error = message.path("error");
-                        log.warn("OpenCode assistant message finished with error: {}", error);
-                        return new Outcome.Error(error.toString());
-                    }
-                    log.debug("ignoring a finished message without text id='{}'", messageId);
-                } else if (isNew && finished) {
-                    // The `question` tool is one of these steps: skip it so the
-                    // answer -> question -> result sequence lands on the text step.
-                    log.debug("ignoring a tool-call step id='{}' finish='{}' until the turn's final step",
-                            messageId, textOf(message, "finish"));
-                }
+            Optional<Outcome> finished = finishedOutcome(
+                    latestAssistantMessage(sessionId, readSeconds), baselineMessageId);
+            if (finished.isPresent()) {
+                return finished.get();
             }
 
-            waitForIdle(sessionId);
+            if (System.currentTimeMillis() >= deadline) {
+                // The turn is read once more above, after the last wait: one that
+                // finished inside the final window is an answer, not a timeout.
+                break;
+            }
+
+            waitForIdle(sessionId, readBudget(deadline, turnTimeoutSeconds));
             sleep(POLL_INTERVAL_MS);
         }
 
-        throw new RuntimeException(
-                "OpenCode session '" + sessionId + "' did not finish within " + timeoutSeconds + "s");
+        throw new TurnTimeoutException(sessionId, turnTimeoutSeconds);
+    }
+
+    /**
+     * Bounds one progress read by what is left of the turn, so a sidecar that hangs
+     * on a read cannot hold the turn open past its own budget.
+     */
+    private int readBudget(long deadline, int turnTimeoutSeconds) {
+        long remainingSeconds = (deadline - System.currentTimeMillis()) / 1000;
+        return (int) Math.max(1, Math.min(turnTimeoutSeconds, remainingSeconds));
+    }
+
+    /**
+     * The turn's final step as an outcome, or empty while the step is missing, old,
+     * still running, or a tool call whose result the agent has not seen yet.
+     */
+    private Optional<Outcome> finishedOutcome(JsonNode message, String baselineMessageId) {
+        if (!isFinishedTurn(message, baselineMessageId)) {
+            return Optional.empty();
+        }
+        String text = textParts(message);
+        if (!text.isEmpty()) {
+            return Optional.of(new Outcome.Answer(text));
+        }
+        if (message.hasNonNull("error")) {
+            JsonNode error = message.path("error");
+            log.warn("OpenCode assistant message finished with error: {}", error);
+            return Optional.of(new Outcome.Error(error.toString()));
+        }
+        log.debug("ignoring a finished message without text id='{}'", textOf(message, "id"));
+        return Optional.empty();
+    }
+
+    /**
+     * True when the message is a new step that ended the turn. A step that stopped
+     * on a tool call ({@code finish=tool-calls}) is not the end even when it carries
+     * narration: the loop continues with the tool result and answers in a later step.
+     */
+    private static boolean isFinishedTurn(JsonNode message, String baselineMessageId) {
+        if (message == null) {
+            return false;
+        }
+        String messageId = textOf(message, "id");
+        boolean isNew = baselineMessageId == null || !baselineMessageId.equals(messageId);
+        boolean finished = message.hasNonNull("finish")
+                || message.path("time").hasNonNull("completed");
+        if (!isNew || !finished) {
+            return false;
+        }
+        if (isToolCallStep(message)) {
+            // The `question` tool is one of these steps: skip it so the answer ->
+            // question -> result sequence lands on the text step.
+            log.debug("ignoring a tool-call step id='{}' finish='{}' until the turn's final step",
+                    messageId, textOf(message, "finish"));
+            return false;
+        }
+        return true;
     }
 
     /** Returns the first pending form of the session, or {@code null} when the agent is not asking. */
     public Form firstPendingForm(String sessionId) {
-        HttpRequest request = requestBuilder("/api/session/" + sessionId + "/form")
-                .timeout(java.time.Duration.ofSeconds(timeoutSeconds))
-                .GET()
-                .build();
+        return firstPendingForm(sessionId, timeoutSeconds);
+    }
 
-        HttpResponse<String> response = execute(request);
-        if (response.statusCode() == 404) {
-            throw new SessionNotFoundException("OpenCode session '" + sessionId + "' no longer exists");
-        }
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            log.debug("OpenCode GET /api/session/{}/form → HTTP {}", sessionId, response.statusCode());
-            return null;
-        }
-
-        try {
-            JsonNode root = objectMapper.readTree(response.body());
-            JsonNode forms = root.path("data");
-            if (!forms.isArray() || forms.isEmpty()) {
-                return null;
-            }
-            return parseForm(forms.get(0));
-        } catch (JacksonException e) {
-            log.warn("Failed to parse OpenCode forms for sessionId='{}': {}", sessionId, e.getMessage());
-            return null;
-        }
+    private Form firstPendingForm(String sessionId, int requestTimeoutSeconds) {
+        JsonNode form = firstDataItem("/api/session/" + sessionId + "/form", sessionId, requestTimeoutSeconds);
+        return form == null ? null : parseForm(form);
     }
 
     /** Reads one form by id, or {@code null} when it is no longer pending. */
@@ -319,9 +386,31 @@ public class OpenCodeAgentClient {
     }
 
     private JsonNode latestAssistantMessage(String sessionId) {
-        HttpRequest request = requestBuilder("/api/session/" + sessionId
-                        + "/message?type=assistant&order=desc&limit=1")
-                .timeout(java.time.Duration.ofSeconds(timeoutSeconds))
+        return latestAssistantMessage(sessionId, timeoutSeconds);
+    }
+
+    private JsonNode latestAssistantMessage(String sessionId, int requestTimeoutSeconds) {
+        return firstDataItem("/api/session/" + sessionId
+                + "/message?type=assistant&order=desc&limit=1", sessionId, requestTimeoutSeconds);
+    }
+
+    /** The first item of a session route's {@code data} array, or null when it has none. */
+    private JsonNode firstDataItem(String path, String sessionId, int requestTimeoutSeconds) {
+        JsonNode root = getSessionJson(path, sessionId, requestTimeoutSeconds);
+        JsonNode items = root == null ? null : root.path("data");
+        if (items == null || !items.isArray() || items.isEmpty()) {
+            return null;
+        }
+        return items.get(0);
+    }
+
+    /**
+     * Reads one JSON document from the session API. A missing session is an error
+     * the callers act on; any other failure reads as "nothing to report yet".
+     */
+    private JsonNode getSessionJson(String path, String sessionId, int requestTimeoutSeconds) {
+        HttpRequest request = requestBuilder(path)
+                .timeout(java.time.Duration.ofSeconds(requestTimeoutSeconds))
                 .GET()
                 .build();
 
@@ -330,32 +419,83 @@ public class OpenCodeAgentClient {
             throw new SessionNotFoundException("OpenCode session '" + sessionId + "' no longer exists");
         }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            log.debug("OpenCode GET /api/session/{}/message → HTTP {}", sessionId, response.statusCode());
+            log.debug("OpenCode GET {} -> HTTP {}", path, response.statusCode());
             return null;
         }
-
         try {
-            JsonNode root = objectMapper.readTree(response.body());
-            JsonNode messages = root.path("data");
-            if (!messages.isArray() || messages.isEmpty()) {
-                return null;
-            }
-            return messages.get(0);
+            return objectMapper.readTree(response.body());
         } catch (JacksonException e) {
-            log.warn("Failed to parse OpenCode messages for sessionId='{}': {}", sessionId, e.getMessage());
+            log.warn("Failed to parse OpenCode response for {}: {}", path, e.getMessage());
             return null;
         }
     }
 
-    private void waitForIdle(String sessionId) {
-        // A short timeout keeps the turn inside its own 600 s budget: `/wait` blocks
-        // while the model is busy, so a stuck provider must return to the poll loop
-        // instead of parking the request thread for the full timeout.
-        HttpRequest request = requestBuilder("/api/experimental/session/" + sessionId + "/wait")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.noBody())
-                .timeout(java.time.Duration.ofSeconds(Math.min(10, timeoutSeconds)))
-                .build();
+    /**
+     * Stops the session's running turn, so a caller that gives up on it can delete
+     * it and its work directory without the agent still writing there. Best effort:
+     * an idle session answers {@code interrupted=false} and a deleted one answers
+     * 404, while a failed call leaves the turn's state unknown.
+     */
+    public Interrupt interrupt(String sessionId) {
+        HttpRequest request = controlRequest("/api/session/" + sessionId + "/interrupt?resume=false",
+                CONTROL_TIMEOUT_SECONDS);
+        try {
+            HttpResponse<String> response = execute(request);
+            if (response.statusCode() == 404) {
+                log.info("OpenCode session '{}' was already gone when its turn was interrupted", sessionId);
+                return Interrupt.NOT_RUNNING;
+            }
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.warn("OpenCode interrupt returned HTTP {} for sessionId='{}'",
+                        response.statusCode(), sessionId);
+                return Interrupt.UNKNOWN;
+            }
+            boolean interrupted = objectMapper.readTree(response.body())
+                    .path("interrupted").asBoolean(false);
+            log.info("OpenCode session '{}' interrupt -> interrupted={}", sessionId, interrupted);
+            return interrupted ? Interrupt.STOPPED : Interrupt.NOT_RUNNING;
+        } catch (RuntimeException e) {
+            log.warn("OpenCode interrupt failed sessionId='{}': {}", sessionId, e.getMessage());
+            return Interrupt.UNKNOWN;
+        }
+    }
+
+    /**
+     * Waits for the session's agent to stop, up to {@code seconds}. A session that
+     * no longer exists counts as stopped; a failed wait does not, because the turn
+     * may still be running.
+     *
+     * @return true when the session is known to be idle
+     */
+    public boolean awaitIdle(String sessionId, int seconds) {
+        HttpRequest request = controlRequest("/api/experimental/session/" + sessionId + "/wait", seconds);
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            int status = response.statusCode();
+            if (status == 404 || (status >= 200 && status < 300)) {
+                log.info("OpenCode session '{}' stopped after the interrupt: HTTP {}", sessionId, status);
+                return true;
+            }
+            log.warn("OpenCode idle wait for session '{}' returned HTTP {}", sessionId, status);
+            return false;
+        } catch (HttpTimeoutException e) {
+            log.warn("OpenCode session '{}' is still busy {}s after the interrupt", sessionId, seconds);
+            return false;
+        } catch (IOException e) {
+            log.warn("OpenCode idle wait failed sessionId='{}': {}", sessionId, e.getMessage());
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private void waitForIdle(String sessionId, int turnTimeoutSeconds) {
+        // A short timeout keeps the turn inside its own budget: `/wait` blocks while
+        // the model is busy, so a stuck provider must return to the poll loop instead
+        // of parking the request thread for the full timeout.
+        HttpRequest request = controlRequest("/api/experimental/session/" + sessionId + "/wait",
+                Math.min(CONTROL_TIMEOUT_SECONDS, turnTimeoutSeconds));
 
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -420,6 +560,15 @@ public class OpenCodeAgentClient {
             Thread.currentThread().interrupt();
             throw new RuntimeException("Interrupted while waiting for OpenCode response", e);
         }
+    }
+
+    /** A control call (interrupt, idle wait): bodyless POST with a bounded timeout. */
+    private HttpRequest controlRequest(String path, int seconds) {
+        return requestBuilder(path)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .timeout(java.time.Duration.ofSeconds(seconds))
+                .build();
     }
 
     private HttpRequest.Builder requestBuilder(String path) {

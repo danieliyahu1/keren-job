@@ -5,7 +5,10 @@ import com.akatsuki.keren_job.domain.CvFile;
 import com.akatsuki.keren_job.domain.Job;
 import com.akatsuki.keren_job.domain.JobStatus;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient;
+import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Interrupt;
+import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.SessionNotFoundException;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
+import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.TurnTimeoutException;
 import com.akatsuki.keren_job.store.AppStore;
 import com.akatsuki.keren_job.store.InMemoryAppStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -28,11 +32,13 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -74,7 +80,7 @@ class AutoApplyServiceTest {
         Path expectedMaster = workDir.resolve("Daniel CV.docx");
         when(agent.createSession()).thenReturn("ses_1");
         when(agent.latestAssistantMessageId("ses_1")).thenReturn("m0");
-        when(agent.await("ses_1", "m0")).thenAnswer(invocation -> {
+        when(agent.await("ses_1", "m0", 1800)).thenAnswer(invocation -> {
             assertThat(Files.readAllBytes(expectedMaster)).containsExactly(CV.content());
             assertThat(Files.isDirectory(workDir.resolve("tailored"))).isTrue();
             return new Outcome.Answer(APPLIED_LINE);
@@ -109,7 +115,7 @@ class AutoApplyServiceTest {
                 JobStatus.APPLIED, "Submitted", NOW, NOW));
         when(agent.createSession()).thenReturn("ses_1");
         when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
-        when(agent.await("ses_1", null)).thenReturn(new Outcome.Answer(APPLIED_LINE));
+        when(agent.await("ses_1", null, 1800)).thenReturn(new Outcome.Answer(APPLIED_LINE));
 
         Job job = service.applyFor(account, CV);
 
@@ -127,7 +133,7 @@ class AutoApplyServiceTest {
     void nonAnswerOutcomesBecomeBlocked() {
         when(agent.createSession()).thenReturn("ses_1");
         when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
-        when(agent.await("ses_1", null))
+        when(agent.await("ses_1", null, 1800))
                 .thenReturn(new Outcome.Question(null))
                 .thenReturn(new Outcome.Error("model exploded"))
                 .thenThrow(new RuntimeException("gateway down"));
@@ -166,7 +172,7 @@ class AutoApplyServiceTest {
                 .when(failingStore).saveJob(any(Job.class));
         when(agent.createSession()).thenReturn("ses_1");
         when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
-        when(agent.await("ses_1", null)).thenReturn(new Outcome.Answer(APPLIED_LINE));
+        when(agent.await("ses_1", null, 1800)).thenReturn(new Outcome.Answer(APPLIED_LINE));
         AutoApplyService failingService = new AutoApplyService(failingStore, agent, tempDir.resolve("cv2"),
                 Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -195,7 +201,7 @@ class AutoApplyServiceTest {
         CountDownLatch release = new CountDownLatch(1);
         when(agent.createSession()).thenReturn("ses_a", "ses_b");
         when(agent.latestAssistantMessageId(anyString())).thenReturn(null);
-        when(agent.await(anyString(), isNull())).thenAnswer(invocation -> {
+        when(agent.await(anyString(), isNull(), anyInt())).thenAnswer(invocation -> {
             if (started.getCount() > 0) {
                 started.countDown();
                 release.await(3, TimeUnit.SECONDS);
@@ -224,6 +230,104 @@ class AutoApplyServiceTest {
     void runDueWithNoUsers() {
         service.runDue();
         verifyNoInteractions(agent);
+    }
+
+    @Test
+    @DisplayName("a turn that outlives its budget is interrupted and confirmed stopped before its session and CV directory go")
+    void timedOutTurnIsCancelledBeforeCleanup() throws Exception {
+        Path workDir = tempDir.resolve("cv").resolve("u1");
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        when(agent.await("ses_1", null, 1800)).thenThrow(new TurnTimeoutException("ses_1", 1800));
+        when(agent.interrupt("ses_1")).thenReturn(Interrupt.STOPPED);
+        when(agent.awaitIdle("ses_1", AutoApplyService.CANCEL_GRACE_SECONDS)).thenReturn(true);
+
+        Job job = service.applyFor(account, CV);
+
+        assertThat(job.status()).isEqualTo(JobStatus.BLOCKED);
+        assertThat(job.reason()).isEqualTo("Agent run timed out after 1800 s and was cancelled.");
+        InOrder order = inOrder(agent);
+        order.verify(agent).interrupt("ses_1");
+        order.verify(agent).awaitIdle("ses_1", AutoApplyService.CANCEL_GRACE_SECONDS);
+        order.verify(agent).deleteSession("ses_1");
+        assertThat(workDir).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("the blocked reason says only what the cancel confirmed, and an unconfirmed cancel is waited on")
+    void timeoutReasonsSayOnlyWhatWasConfirmed() {
+        assertThat(timeoutJob(Interrupt.STOPPED, false).reason()).isEqualTo(
+                "Agent run timed out after 1800 s; the cancel was sent but the stop was not confirmed.");
+        assertThat(timeoutJob(Interrupt.NOT_RUNNING).reason()).isEqualTo(
+                "Agent run timed out after 1800 s; the agent had already stopped.");
+        assertThat(timeoutJob(Interrupt.UNKNOWN).reason()).isEqualTo(
+                "Agent run timed out after 1800 s; the cancel could not be confirmed.");
+
+        verify(agent, times(1)).awaitIdle(anyString(), anyInt());
+        verify(agent, times(3)).deleteSession("ses_1");
+    }
+
+    @Test
+    @DisplayName("a turn that finished just after its budget is recorded as what it did, not as a timeout")
+    void lateFinishedTurnIsRecorded() {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        doThrow(new TurnTimeoutException("ses_1", 1800)).when(agent).await("ses_1", null, 1800);
+        when(agent.interrupt("ses_1")).thenReturn(Interrupt.NOT_RUNNING);
+        when(agent.await("ses_1", null, AutoApplyService.LATE_READ_SECONDS))
+                .thenReturn(new Outcome.Answer(APPLIED_LINE));
+
+        Job job = service.applyFor(account, CV);
+
+        assertThat(job.status()).isEqualTo(JobStatus.APPLIED);
+        assertThat(job.url()).isEqualTo("https://hiremetech.com/job/1");
+    }
+
+    @Test
+    @DisplayName("a session that vanished before the last read keeps the timeout reason instead of a generic failure")
+    void vanishedSessionKeepsTheTimeoutReason() {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        doThrow(new TurnTimeoutException("ses_1", 1800)).when(agent).await("ses_1", null, 1800);
+        when(agent.interrupt("ses_1")).thenReturn(Interrupt.NOT_RUNNING);
+        doThrow(new SessionNotFoundException("session 'ses_1' is gone")).when(agent)
+                .await("ses_1", null, AutoApplyService.LATE_READ_SECONDS);
+
+        assertThat(service.applyFor(account, CV).reason())
+                .isEqualTo("Agent run timed out after 1800 s; the agent had already stopped.");
+    }
+
+    /** Runs one timed-out turn with the given interrupt result and returns the recorded job. */
+    private Job timeoutJob(Interrupt interrupt, boolean idleAfterGrace) {
+        when(agent.createSession()).thenReturn("ses_1");
+        when(agent.latestAssistantMessageId("ses_1")).thenReturn(null);
+        doThrow(new TurnTimeoutException("ses_1", 1800)).when(agent).await("ses_1", null, 1800);
+        when(agent.interrupt("ses_1")).thenReturn(interrupt);
+        if (interrupt == Interrupt.STOPPED) {
+            when(agent.awaitIdle("ses_1", AutoApplyService.CANCEL_GRACE_SECONDS)).thenReturn(idleAfterGrace);
+        }
+        if (interrupt == Interrupt.NOT_RUNNING) {
+            doThrow(new TurnTimeoutException("ses_1", AutoApplyService.LATE_READ_SECONDS))
+                    .when(agent).await("ses_1", null, AutoApplyService.LATE_READ_SECONDS);
+        }
+        return service.applyFor(account, CV);
+    }
+
+    private Job timeoutJob(Interrupt interrupt) {
+        return timeoutJob(interrupt, true);
+    }
+
+    @Test
+    @DisplayName("the configured auto-apply budget is the one the turn is given")
+    void configuredBudgetReachesTheTurn() {
+        AutoApplyService patient = new AutoApplyService(store, agent, tempDir.resolve("cv3"),
+                Clock.fixed(NOW, ZoneOffset.UTC), 900);
+        when(agent.createSession()).thenReturn("ses_9");
+        when(agent.latestAssistantMessageId("ses_9")).thenReturn(null);
+        when(agent.await("ses_9", null, 900)).thenReturn(new Outcome.Answer(APPLIED_LINE));
+
+        assertThat(patient.applyFor(account, CV).status()).isEqualTo(JobStatus.APPLIED);
+        verify(agent).await("ses_9", null, 900);
     }
 
     private Job awaitJob(String userId) throws InterruptedException {

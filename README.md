@@ -168,6 +168,7 @@ docker compose up --build
 | `TURSO_AUTH_TOKEN` | app | Turso auth token (from OCI Vault in the cluster) |
 | `AUTO_APPLY_ENABLED` | app | `true` enables the hourly auto-apply worker (default `false`) |
 | `AUTO_APPLY_CRON` | app | Worker schedule, default `0 0 * * * *` (UTC) |
+| `AUTO_APPLY_TIMEOUT_SECONDS` | app | Turn budget for one auto-apply (default 1800, separate from the search timeout) |
 | `CV_DIR` | app | Shared directory where the CV is staged for the agent (`/data/cv` in the pod) |
 | `PORT`, `METRICS_PORT` | app | Public HTTP port (8080) and internal actuator port (9090) |
 
@@ -186,6 +187,11 @@ The committed `.env` is gitignored. Never commit real credentials.
   Greenhouse excluded, employer no-AI clauses block, truthful CV, tailored copies
   deleted after the attempt. A user whose previous run is still going is skipped
   for that hour.
+- One auto-apply turn does more than a search, so it has its own budget
+  (`AUTO_APPLY_TIMEOUT_SECONDS`, 30 minutes by default) instead of the search
+  timeout. A turn that outlives it is interrupted, given a few seconds to stop,
+  and then its session and work directory are deleted; the board records it as
+  `Blocked` with the timeout as the reason.
 - Without `TURSO_DATABASE_URL` the app uses an in-memory store (local dev/tests);
   saved data is lost on restart.
 - **Stop it without signing in:** the board shows a pause link for the account

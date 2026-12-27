@@ -19,6 +19,9 @@ data:
   # Hourly auto-apply worker for signed-in users with auto-apply on.
   AUTO_APPLY_ENABLED: "true"
   AUTO_APPLY_CRON: "0 0 * * * *"
+  # A search keeps OPENCODE_TIMEOUT_SECONDS; an auto-apply turn also tailors the
+  # CV and fills the application, so it gets its own longer budget.
+  AUTO_APPLY_TIMEOUT_SECONDS: "1800"
   # Shared emptyDir where the app stages each user's master CV for the sidecar.
   CV_DIR: /data/cv
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
