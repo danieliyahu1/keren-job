@@ -54,11 +54,40 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven
+
+      # setup-java keys its Maven cache on pom.xml alone, but the gate resolves
+      # JaCoCo from the command line, so that cache never stored the plugin.
+      # Hash quality_gate.py (where the JaCoCo version is pinned) into the key
+      # so a cache hit contains the coverage tool the gate actually runs.
+      - name: Cache Maven repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-quality-gate-${{ runner.os }}-${{ hashFiles('pom.xml', 'scripts/quality_gate.py') }}
 
       # crapper calls `mvn` itself rather than the project wrapper.
       - name: Install Maven
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
+
+      # Warm the command-line JaCoCo plugin into the cached repository before
+      # the gate runs, retrying Maven Central 429s. If it still cannot be
+      # fetched, the gate reports that CRAP was not scored, as before.
+      - name: Warm JaCoCo Maven plugin
+        run: |
+          log="$RUNNER_TEMP/jacoco-warm.log"
+          for attempt in 1 2 3 4; do
+            if mvn -B -ntp -q org.jacoco:jacoco-maven-plugin:0.8.12:help >"$log" 2>&1; then
+              echo "JaCoCo Maven plugin ready (attempt ${attempt})."
+              exit 0
+            fi
+            if [ "${attempt}" -lt 4 ]; then
+              delay=$((attempt * 10))
+              echo "::warning::JaCoCo Maven plugin download failed (attempt ${attempt}/4); retrying in ${delay}s."
+              sleep "${delay}"
+            fi
+          done
+          cat "$log"
+          echo "::warning::Could not download the JaCoCo Maven plugin; the quality gate will report it."
 
       - name: Install crapper and dryer
         run: |
