@@ -7,7 +7,8 @@
 #
 # If the tools cannot run at all, the check stays green and the reason is
 # posted as a PR comment: a tool that never ran is not a threshold violation,
-# and blocking the PR on it only hides the cause.
+# and blocking the PR on it only hides the cause. Every run leaves a comment:
+# pass, threshold failure, or why the gate could not run.
 #
 # The workflow runs on `pull_request_target` so fork PRs are not held behind
 # the first-time-contributor approval gate. The checkout points at the PR head
@@ -99,11 +100,11 @@ jobs:
             'git+https://github.com/unclebob/dryer@ad371d460854b937039410d2c3889a4da94a753a' \
             'tree-sitter-language-pack<2'
 
+      # Exit 0 means the gates passed and the report is posted as a comment.
       # Exit 1 means a threshold was broken: the job fails and the report is
       # posted as a comment. Exit 3 means the tools could not run: the job
       # stays green and the reason is posted as a comment instead, so the PR
-      # is not blocked by a missing tool while nobody can see why. A passing
-      # gate posts nothing.
+      # is not blocked by a missing tool while nobody can see why.
       - name: Run quality gate
         id: gate
         run: |
@@ -114,6 +115,9 @@ jobs:
             > "$RUNNER_TEMP/gate-out.md" 2>&1
           code=$?
           cat "$RUNNER_TEMP/gate-out.md"
+          if [ "$code" -eq 0 ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$code" -eq 3 ]; then
             echo "could_not_run=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -132,18 +136,25 @@ jobs:
             --body-file "$RUNNER_TEMP/gate-note.md"
 
       - name: Comment the gate report
-        if: always() && steps.gate.outputs.failed == 'true'
+        if: always() && (steps.gate.outputs.failed == 'true' || steps.gate.outputs.passed == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "${{ steps.gate.outputs.failed }}" = "true" ]; then
+            header="## Quality gate failed"
+            footer="The CRAP and duplication thresholds are not met for this pull request. Fix the findings above, then push again."
+          else
+            header="## Quality gate passed"
+            footer="The CRAP and duplication thresholds are met for this pull request."
+          fi
           {
-            echo "## Quality gate failed"
+            echo "$header"
             echo
             echo '```'
             sed -n '/^CRAP gate:/,$p' "$RUNNER_TEMP/gate-out.md"
             echo '```'
             echo
-            echo "The CRAP and duplication thresholds are not met for this pull request. Fix the findings above, then push again."
+            echo "$footer"
           } > "$RUNNER_TEMP/gate-comment.md"
           gh pr comment "${{ github.event.pull_request.number }}" \
             --body-file "$RUNNER_TEMP/gate-comment.md"
