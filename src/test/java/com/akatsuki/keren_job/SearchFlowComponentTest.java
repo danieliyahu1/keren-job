@@ -67,8 +67,8 @@ class SearchFlowComponentTest {
 
         String pollUrl = pollUrl(started);
         mockMvc.perform(get(pollUrl))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("hx-get=\"" + pollUrl + "\"")));
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
 
         release.countDown();
         String answer = awaitContent(pollUrl, "Acme");
@@ -203,9 +203,9 @@ class SearchFlowComponentTest {
         long deadline = System.currentTimeMillis() + 5_000;
         String body = "";
         while (System.currentTimeMillis() < deadline) {
-            body = mockMvc.perform(get(url))
-                    .andExpect(status().isOk())
-                    .andReturn().getResponse().getContentAsString();
+            var response = mockMvc.perform(get(url)).andReturn().getResponse();
+            assertThat(response.getStatus()).isIn(200, 204);
+            body = response.getContentAsString();
             if (body.contains(expected)) {
                 return body;
             }

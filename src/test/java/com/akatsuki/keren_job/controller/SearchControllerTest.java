@@ -30,6 +30,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
@@ -159,14 +161,14 @@ class SearchControllerTest {
     class PollSearch {
 
         @Test
-        @DisplayName("returns the pending fragment again while the job is running")
-        void runningReturnsPendingFragment() throws Exception {
+        @DisplayName("a running job confirms the status check without replacing the bubble or caching the response")
+        void runningReturnsNoContent() throws Exception {
             when(searchJobs.state("job-1")).thenReturn(Optional.of(new SearchJobs.State.Running()));
 
             mockMvc.perform(get("/api/search/job-1"))
-                    .andExpect(status().isOk())
-                    .andExpect(view().name("fragments/pending :: pending"))
-                    .andExpect(model().attribute("pollUrl", "/api/search/job-1"));
+                    .andExpect(status().isNoContent())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(content().string(""));
         }
 
         @Test
