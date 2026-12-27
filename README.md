@@ -188,6 +188,11 @@ The committed `.env` is gitignored. Never commit real credentials.
   for that hour.
 - Without `TURSO_DATABASE_URL` the app uses an in-memory store (local dev/tests);
   saved data is lost on restart.
+- **Stop it without signing in:** the board shows a pause link for the account
+  (`/pause-auto-apply?token=…`). Opening the link only asks; confirming it turns
+  auto-apply off without a password, so a user who is locked out of their account
+  can still stop the hourly applications. The link needs no sign-in, so treat it
+  as private: anyone holding it can stop auto-apply for that account.
 
 ## Tests
 

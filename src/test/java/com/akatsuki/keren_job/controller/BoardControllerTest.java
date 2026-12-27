@@ -1,5 +1,6 @@
 package com.akatsuki.keren_job.controller;
 
+import com.akatsuki.keren_job.service.AutoApplyPauseService;
 import com.akatsuki.keren_job.service.BoardService;
 import com.akatsuki.keren_job.service.UserMessageException;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +44,9 @@ class BoardControllerTest {
     @Mock
     private BoardService boardService;
 
+    @Mock
+    private AutoApplyPauseService pauseService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -55,7 +59,7 @@ class BoardControllerTest {
         ThymeleafViewResolver views = new ThymeleafViewResolver();
         views.setTemplateEngine(engine);
         views.setCharacterEncoding("UTF-8");
-        mockMvc = MockMvcBuilders.standaloneSetup(new BoardController(boardService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new BoardController(boardService, pauseService))
                 .setViewResolvers(views)
                 .build();
     }
@@ -65,11 +69,13 @@ class BoardControllerTest {
     void boardShowsForSignedInUser() throws Exception {
         when(boardService.board("u1")).thenReturn(Optional.of(
                 new BoardService.Board("user@example.com", "cv.docx", true, List.of())));
+        when(pauseService.tokenFor("u1")).thenReturn("tok");
 
         mockMvc.perform(get("/board").session(session()))
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("user@example.com")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("user@example.com")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("pause-auto-apply?token=tok")));
     }
 
     @Test
@@ -108,6 +114,7 @@ class BoardControllerTest {
     void invalidCvShowsError() throws Exception {
         when(boardService.board("u1")).thenReturn(Optional.of(
                 new BoardService.Board("user@example.com", null, false, List.of())));
+        when(pauseService.tokenFor("u1")).thenReturn("tok");
         doThrow(new UserMessageException("Upload your CV as a .docx file."))
                 .when(boardService).uploadCv(eq("u1"), eq("cv.pdf"), any());
 
@@ -124,12 +131,13 @@ class BoardControllerTest {
     void multipartTooLargeShowsError() throws Exception {
         when(boardService.board("u1")).thenReturn(Optional.of(
                 new BoardService.Board("user@example.com", null, false, List.of())));
+        when(pauseService.tokenFor("u1")).thenReturn("tok");
         org.springframework.mock.web.MockHttpServletRequest request =
                 new org.springframework.mock.web.MockHttpServletRequest();
         request.getSession(true).setAttribute(AuthController.SESSION_USER, "u1");
         org.springframework.ui.ExtendedModelMap model = new org.springframework.ui.ExtendedModelMap();
 
-        String view = new BoardController(boardService).uploadTooLarge(request, model);
+        String view = new BoardController(boardService, pauseService).uploadTooLarge(request, model);
 
         assertThat(view).isEqualTo("board");
         assertThat(model.getAttribute("error")).isEqualTo(BoardService.CV_TOO_LARGE);
@@ -143,6 +151,7 @@ class BoardControllerTest {
                 java.time.Instant.now(), java.time.Instant.now());
         when(boardService.board("u1")).thenReturn(Optional.of(
                 new BoardService.Board("user@example.com", "cv.docx", true, List.of(blocked))));
+        when(pauseService.tokenFor("u1")).thenReturn("tok");
 
         mockMvc.perform(get("/board").session(session()))
                 .andExpect(status().isOk())

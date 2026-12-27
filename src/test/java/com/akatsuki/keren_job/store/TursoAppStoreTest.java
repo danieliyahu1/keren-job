@@ -47,7 +47,7 @@ class TursoAppStoreTest {
 
         Account created = store.createAccount("u1", "a@b.c", "hash", now);
         assertThat(created.autoApply()).isFalse();
-        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE ")).count()).isEqualTo(4);
+        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE ")).count()).isEqualTo(5);
 
         sql.result = List.of(List.of("u1", "a@b.c", "hash", 1L));
         Optional<Account> found = store.findAccountByEmail("a@b.c");
@@ -57,7 +57,7 @@ class TursoAppStoreTest {
         assertThat(query.sql()).contains("WHERE email = ?");
         assertThat(query.args()).containsExactly("a@b.c");
         // schema is not recreated on later calls
-        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE ")).count()).isEqualTo(4);
+        assertThat(sql.queries.stream().filter(q -> q.sql().startsWith("CREATE ")).count()).isEqualTo(5);
     }
 
     @Test
@@ -97,6 +97,32 @@ class TursoAppStoreTest {
         assertThat(accounts).extracting(Account::id).containsExactly("u1", "u2");
         assertThat(sql.lastNonSchema().sql())
                 .contains("JOIN cvs").contains("auto_apply = 1").contains("ORDER BY a.email");
+    }
+
+    @Test
+    @DisplayName("stores one pause token per user and pauses the account that owns it")
+    void pauseTokens() {
+        FakeSql sql = new FakeSql();
+        TursoAppStore store = new TursoAppStore(sql);
+
+        store.savePauseToken("u1", "tok");
+        Query save = sql.lastNonSchema();
+        assertThat(save.sql()).contains("INSERT INTO pause_tokens").contains("ON CONFLICT(user_id) DO NOTHING");
+        assertThat(save.args()).containsExactly("u1", "tok");
+
+        sql.result = List.of(List.of("tok"));
+        assertThat(store.findPauseToken("u1")).contains("tok");
+        assertThat(sql.lastNonSchema().sql()).contains("FROM pause_tokens WHERE user_id = ?");
+        assertThat(store.findPauseToken(" ")).isEmpty();
+
+        sql.result = List.of(List.of("u1"));
+        assertThat(store.pauseAutoApplyByToken("tok")).isTrue();
+        assertThat(sql.lastNonSchema().sql()).contains("UPDATE accounts SET auto_apply = 0 WHERE id = ?");
+        assertThat(sql.lastNonSchema().args()).containsExactly("u1");
+
+        sql.result = List.of();
+        assertThat(store.pauseAutoApplyByToken("nope")).isFalse();
+        assertThat(store.pauseAutoApplyByToken(null)).isFalse();
     }
 
     @Test

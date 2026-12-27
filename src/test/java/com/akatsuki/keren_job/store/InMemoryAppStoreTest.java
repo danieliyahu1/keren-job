@@ -44,4 +44,25 @@ class InMemoryAppStoreTest {
         List<Job> u2Jobs = store.jobsForUser("u2");
         assertThat(u2Jobs).extracting(Job::id).containsExactly("j2");
     }
+
+    @Test
+    @DisplayName("one pause token per user pauses only that user's auto-apply")
+    void pauseTokens() {
+        InMemoryAppStore store = new InMemoryAppStore();
+        Instant t0 = Instant.parse("2026-12-27T10:00:00Z");
+        store.createAccount("u1", "a@x.com", "h", t0);
+        store.createAccount("u2", "b@x.com", "h", t0);
+        store.setAutoApply("u1", true);
+        store.setAutoApply("u2", true);
+
+        store.savePauseToken("u1", "tok1");
+        store.savePauseToken("u1", "tok2");
+
+        assertThat(store.findPauseToken("u1")).contains("tok1");
+        assertThat(store.findPauseToken("u2")).isEmpty();
+        assertThat(store.pauseAutoApplyByToken("missing")).isFalse();
+        assertThat(store.pauseAutoApplyByToken("tok1")).isTrue();
+        assertThat(store.findAccountById("u1").orElseThrow().autoApply()).isFalse();
+        assertThat(store.findAccountById("u2").orElseThrow().autoApply()).isTrue();
+    }
 }

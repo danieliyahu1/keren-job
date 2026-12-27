@@ -74,6 +74,37 @@ public class TursoAppStore implements AppStore {
     }
 
     @Override
+    public Optional<String> findPauseToken(String userId) {
+        ensureSchema();
+        if (userId == null || userId.isBlank()) {
+            return Optional.empty();
+        }
+        return first("SELECT token FROM pause_tokens WHERE user_id = ?", List.of(userId))
+                .map(row -> text(row, 0));
+    }
+
+    @Override
+    public void savePauseToken(String userId, String token) {
+        ensureSchema();
+        sql.execute("INSERT INTO pause_tokens (user_id, token) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING",
+                List.of(userId, token));
+    }
+
+    @Override
+    public boolean pauseAutoApplyByToken(String token) {
+        ensureSchema();
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        Optional<List<Object>> owner = first("SELECT user_id FROM pause_tokens WHERE token = ?", List.of(token));
+        if (owner.isEmpty()) {
+            return false;
+        }
+        sql.execute("UPDATE accounts SET auto_apply = 0 WHERE id = ?", List.of(text(owner.get(), 0)));
+        return true;
+    }
+
+    @Override
     public List<Account> autoApplyAccounts() {
         ensureSchema();
         List<List<Object>> rows = sql.execute(
@@ -116,6 +147,7 @@ public class TursoAppStore implements AppStore {
                     "CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, "
                             + "password_hash TEXT NOT NULL, auto_apply INTEGER NOT NULL DEFAULT 0, "
                             + "created_at TEXT NOT NULL)",
+                    "CREATE TABLE IF NOT EXISTS pause_tokens (user_id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE)",
                     "CREATE TABLE IF NOT EXISTS cvs (user_id TEXT PRIMARY KEY, filename TEXT NOT NULL, "
                             + "content BLOB NOT NULL, updated_at TEXT NOT NULL)",
                     "CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT, "
