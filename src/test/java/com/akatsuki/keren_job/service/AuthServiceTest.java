@@ -134,6 +134,24 @@ class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("a visitor with no address is counted per email and never shares one bucket")
+    void unnamedVisitorsAreCountedPerEmailOnly() {
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
+
+        for (int attempt = 0; attempt < 20; attempt++) {
+            String unknown = "nobody" + attempt + "@example.com";
+            failedSignIns(unknown, WRONG_PASSWORD, null, 1);
+        }
+
+        assertThat(authService.login("user@example.com", RIGHT_PASSWORD, null).email())
+                .as("no address was shared, so the account is not locked by other visitors")
+                .isEqualTo("user@example.com");
+        assertThat(failedSignIns("user@example.com", WRONG_PASSWORD, null, 5)).hasSize(5);
+        assertThat(failedSignIns("user@example.com", RIGHT_PASSWORD, null, 1))
+                .containsExactly(AuthService.TOO_MANY_SIGN_INS);
+    }
+
+    @Test
     @DisplayName("ten new accounts from one address are the limit for the hour")
     void registrationIsLimitedPerAddress() {
         for (int account = 0; account < 10; account++) {
@@ -156,6 +174,95 @@ class AuthServiceTest {
 
         assertThat(authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS).email())
                 .isEqualTo("user@example.com");
+    }
+
+    @Test
+    @DisplayName("retrying an email that already has an account does not spend the address's quota")
+    void duplicateSignUpsDoNotCount() {
+        authService.register("taken@example.com", RIGHT_PASSWORD, ADDRESS);
+
+        for (int attempt = 0; attempt < 10; attempt++) {
+            assertRejected("taken@example.com", RIGHT_PASSWORD, "An account with this email already exists. Sign in instead.");
+        }
+
+        assertThat(authService.register("fresh@example.com", RIGHT_PASSWORD, ADDRESS).email())
+                .isEqualTo("fresh@example.com");
+    }
+
+    @Test
+    @DisplayName("a sign-in refused for its email does not spend the address's budget")
+    void blockedEmailDoesNotSpendTheAddressBudget() {
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
+        authService.register("other@example.com", RIGHT_PASSWORD, ADDRESS);
+        failedSignIns("user@example.com", WRONG_PASSWORD, "198.51.100.10", 5);
+
+        for (int attempt = 0; attempt < 25; attempt++) {
+            assertThat(failedSignIns("user@example.com", WRONG_PASSWORD, "198.51.100.20", 1))
+                    .containsExactly(AuthService.TOO_MANY_SIGN_INS);
+        }
+
+        assertThat(authService.login("other@example.com", RIGHT_PASSWORD, "198.51.100.20").email())
+                .as("the address was never charged for the refused attempts")
+                .isEqualTo("other@example.com");
+    }
+
+    @Test
+    @DisplayName("a store that fails does not spend the sign-up quota")
+    void failedWritesDoNotSpendTheQuota() {
+        InMemoryAppStore broken = new InMemoryAppStore() {
+            @Override
+            public Account createAccount(String id, String email, String passwordHash, java.time.Instant now) {
+                throw new IllegalStateException("database is down");
+            }
+        };
+        AuthService brokenService = new AuthService(broken);
+
+        for (int attempt = 0; attempt < 12; attempt++) {
+            String email = "user" + attempt + "@example.com";
+            assertThatThrownBy(() -> brokenService.register(email, RIGHT_PASSWORD, ADDRESS))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+
+        assertThatThrownBy(() -> brokenService.register("after@example.com", RIGHT_PASSWORD, ADDRESS))
+                .as("the store is reached again, so the failed writes spent no quota")
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("a burst of wrong passwords cannot exceed the per-email limit")
+    void concurrentFailuresCannotExceedTheLimit() {
+        authService.register("user@example.com", RIGHT_PASSWORD, ADDRESS);
+
+        long wrongPasswordAnswers = java.util.stream.IntStream.range(0, 24).parallel()
+                .mapToObj(attempt -> {
+                    try {
+                        authService.login("user@example.com", WRONG_PASSWORD, "198.51.100." + attempt);
+                        return "signed in";
+                    } catch (UserMessageException e) {
+                        return e.getMessage();
+                    }
+                })
+                .filter("Wrong email or password."::equals)
+                .count();
+
+        assertThat(wrongPasswordAnswers).isLessThanOrEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("a burst of sign-ups cannot exceed the per-address quota")
+    void concurrentSignUpsCannotExceedTheQuota() {
+        long created = java.util.stream.IntStream.range(0, 24).parallel()
+                .filter(attempt -> {
+                    try {
+                        authService.register("burst" + attempt + "@example.com", RIGHT_PASSWORD, ADDRESS);
+                        return true;
+                    } catch (UserMessageException e) {
+                        return false;
+                    }
+                })
+                .count();
+
+        assertThat(created).isEqualTo(10);
     }
 
     /** Tries to sign in {@code times} times and returns the messages it got instead of an account. */

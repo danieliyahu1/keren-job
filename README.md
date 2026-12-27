@@ -198,11 +198,20 @@ The committed `.env` is gitignored. Never commit real credentials.
 
 - Five wrong passwords for one email, or twenty failed sign-ins from one address, stop further
   attempts for fifteen minutes; a successful sign-in clears that email's count.
-- Ten new accounts from one address per hour.
+- Ten new accounts from one address per hour. Only a created account spends the quota: a rejected
+  sign-up (a malformed email, a password that is too short, or an email that already has an account)
+  spends nothing.
 - The counts live in memory (one replica), so a restart clears them, and every refusal stays
   generic: it never says whether an email has an account.
-- The per-address key is the visitor address from `X-Forwarded-For`, which the Cloudflare tunnel
-  sets; the socket peer is only a fallback.
+- The per-address key is the visitor address from `X-Forwarded-For`, read only when the request
+  arrives from a private (in-cluster) address, which is what the tunnel looks like; otherwise the
+  socket peer is used, so a client outside the cluster cannot choose its own key. When the request
+  comes from that proxy without a forwarded address, no address is counted at all rather than
+  grouping every visitor under the proxy's own address, which would be a site-wide lockout switch.
+- A slot is taken before the password is checked and handed back when the attempt turns out not to
+  count, so a burst of concurrent requests cannot race past a limit.
+- The counters are capped: past 10,000 tracked keys, expired keys go first, then the keys with the
+  oldest attempts.
 
 ## Tests
 

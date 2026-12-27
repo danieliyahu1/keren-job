@@ -41,36 +41,54 @@ public class AuthService {
 
     public Account register(String email, String password, String clientAddress) {
         String address = addressKey(clientAddress);
-        if (registrationsByAddress.isBlocked(address)) {
+        long slot = address == null ? AttemptLimiter.REFUSED : registrationsByAddress.tryRecord(address);
+        if (address != null && slot == AttemptLimiter.REFUSED) {
             throw new UserMessageException(TOO_MANY_ACCOUNTS);
         }
-        String normalized = verifyInput(email, password);
-        // Only a well-formed sign-up uses the quota: a fumbled email does not spend it.
-        registrationsByAddress.record(address);
-        if (store.findAccountByEmail(normalized).isPresent()) {
-            throw new UserMessageException("An account with this email already exists. Sign in instead.");
+        try {
+            String normalized = verifyInput(email, password);
+            if (store.findAccountByEmail(normalized).isPresent()) {
+                throw new UserMessageException("An account with this email already exists. Sign in instead.");
+            }
+            return store.createAccount(
+                    UUID.randomUUID().toString(), normalized, encoder.encode(password), Instant.now());
+        } catch (RuntimeException e) {
+            // The slot is taken before the work so a burst cannot race past the quota. A sign-up that
+            // creates nothing hands it back: a fumbled email, one that already has an account, or a
+            // store that failed.
+            registrationsByAddress.release(address, slot);
+            throw e;
         }
-        return store.createAccount(UUID.randomUUID().toString(), normalized, encoder.encode(password), Instant.now());
     }
 
     /**
-     * Signs in, counting a real credential failure against the email and the visitor's address.
-     * Input the form rejects (a malformed email, a short password) is not a credential attempt and
-     * is left out of the count, so fumbling the form cannot lock anyone out.
+     * Signs in. A real credential failure keeps the slots it took against the email and, when the
+     * visitor can be named, their address; anything else hands them back, and a successful sign-in
+     * clears the email's count. The email is checked first, so a sign-in refused there never spends
+     * the address's budget.
      */
     public Account login(String email, String password, String clientAddress) {
         String normalized = normalize(email);
         String address = addressKey(clientAddress);
-        if (failedByEmail.isBlocked(normalized) || failedByAddress.isBlocked(address)) {
+        long emailSlot = failedByEmail.tryRecord(normalized);
+        if (emailSlot == AttemptLimiter.REFUSED) {
+            throw new UserMessageException(TOO_MANY_SIGN_INS);
+        }
+        long addressSlot = address == null ? AttemptLimiter.REFUSED : failedByAddress.tryRecord(address);
+        if (address != null && addressSlot == AttemptLimiter.REFUSED) {
+            failedByEmail.release(normalized, emailSlot);
             throw new UserMessageException(TOO_MANY_SIGN_INS);
         }
         try {
             Account account = signIn(email, password);
             failedByEmail.clear(normalized);
+            failedByAddress.release(address, addressSlot);
             return account;
         } catch (WrongCredentials e) {
-            failedByEmail.record(normalized);
-            failedByAddress.record(address);
+            throw e;
+        } catch (RuntimeException e) {
+            failedByEmail.release(normalized, emailSlot);
+            failedByAddress.release(address, addressSlot);
             throw e;
         }
     }
@@ -97,8 +115,13 @@ public class AuthService {
         }
     }
 
+    /**
+     * The visitor address to count against, or null when the request could not name one. A null
+     * address is left out of the address limits on purpose: putting every unnamed visitor under one
+     * shared key would let anyone lock the whole site out by failing twenty times.
+     */
     private static String addressKey(String clientAddress) {
-        return clientAddress == null || clientAddress.isBlank() ? "unknown" : clientAddress.trim();
+        return clientAddress == null || clientAddress.isBlank() ? null : clientAddress.trim();
     }
 
     private String verifyInput(String email, String password) {
