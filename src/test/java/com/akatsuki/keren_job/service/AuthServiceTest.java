@@ -46,22 +46,20 @@ class AuthServiceTest {
     void wrongPasswordIsRejected() {
         authService.loginOrRegister("user@example.com", "password123");
 
-        assertThatThrownBy(() -> authService.loginOrRegister("user@example.com", "different123"))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage("Wrong email or password.");
+        assertRejected("user@example.com", "different123", "Wrong email or password.");
     }
 
     @Test
     @DisplayName("invalid email and short password get clear messages")
     void inputValidation() {
-        assertThatThrownBy(() -> authService.loginOrRegister("not-an-email", "password123"))
+        assertRejected("not-an-email", "password123", "Enter a valid email.");
+        assertRejected("user@example.com", "short", "Use at least 8 characters for the password.");
+        assertRejected(null, null, "Enter a valid email.");
+    }
+
+    private void assertRejected(String email, String password, String message) {
+        assertThatThrownBy(() -> authService.loginOrRegister(email, password))
                 .isInstanceOf(UserMessageException.class)
-                .hasMessage("Enter a valid email.");
-        assertThatThrownBy(() -> authService.loginOrRegister("user@example.com", "short"))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage("Use at least 8 characters for the password.");
-        assertThatThrownBy(() -> authService.loginOrRegister(null, null))
-                .isInstanceOf(UserMessageException.class)
-                .hasMessage("Enter a valid email.");
+                .hasMessage(message);
     }
 }
