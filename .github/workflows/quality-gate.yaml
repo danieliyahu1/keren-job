@@ -21,6 +21,8 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  # actions/cache needs this to reserve and save the Maven cache.
+  actions: write
 
 # One gate run per PR: a newer commit supersedes an in-flight run.
 concurrency:
