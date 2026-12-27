@@ -31,6 +31,9 @@ RUN apk add --no-cache tini
 # user cannot be verified by the kubelet.
 RUN addgroup -S -g 10001 kerenjob && adduser -S -u 10001 -G kerenjob kerenjob
 
+# Writable shared work dir default for docker compose (Kubernetes mounts an emptyDir here).
+RUN mkdir -p /data && chown kerenjob:kerenjob /data
+
 # Copy the fat JAR from the build stage
 COPY --from=build --chown=kerenjob:kerenjob /build/target/app.jar /app/app.jar
 
