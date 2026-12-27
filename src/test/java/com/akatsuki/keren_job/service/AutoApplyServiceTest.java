@@ -7,7 +7,6 @@ import com.akatsuki.keren_job.domain.JobStatus;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient;
 import com.akatsuki.keren_job.opencode.OpenCodeAgentClient.Outcome;
 import com.akatsuki.keren_job.store.InMemoryAppStore;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,11 +55,6 @@ class AutoApplyServiceTest {
         account = store.createAccount("u1", "user@example.com", "hash", NOW);
         service = new AutoApplyService(store, agent, tempDir.resolve("cv"),
                 Clock.fixed(NOW, ZoneOffset.UTC));
-    }
-
-    @AfterEach
-    void tearDown() {
-        service.shutdown();
     }
 
     @Test

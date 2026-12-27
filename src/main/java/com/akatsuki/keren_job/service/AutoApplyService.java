@@ -68,11 +68,11 @@ public class AutoApplyService {
     public Job applyFor(Account account, CvFile cv) {
         Instant now = clock.instant();
         String jobId = UUID.randomUUID().toString();
-        store.createJob(new Job(jobId, account.id(), "", "", "", JobStatus.FOUND, "", now, now));
+        store.saveJob(new Job(jobId, account.id(), "", "", "", JobStatus.FOUND, "", now, now));
         ApplicationResult result = runAgent(account, cv);
         Job finished = new Job(jobId, account.id(), result.title(), result.company(), result.url(),
                 result.status(), result.reason(), now, clock.instant());
-        store.updateJob(finished);
+        store.saveJob(finished);
         log.info("Auto-apply finished userId={} status={} title={}",
                 account.id(), result.status(), result.title());
         return finished;
@@ -108,9 +108,13 @@ public class AutoApplyService {
             if (sessionId != null) {
                 agent.deleteSession(sessionId);
             }
-            if (!FileSystemUtils.deleteRecursively(dir.toFile())) {
-                log.warn("Could not clean up CV work directory {}", dir);
-            }
+            cleanup(dir);
+        }
+    }
+
+    private static void cleanup(Path dir) {
+        if (Files.exists(dir) && !FileSystemUtils.deleteRecursively(dir.toFile())) {
+            log.warn("Could not clean up CV work directory {}", dir);
         }
     }
 
@@ -125,5 +129,6 @@ public class AutoApplyService {
     @PreDestroy
     void shutdown() {
         executor.shutdownNow();
+        running.clear();
     }
 }
