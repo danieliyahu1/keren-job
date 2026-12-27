@@ -14,8 +14,8 @@ import java.util.Optional;
 @Service
 public class BoardService {
 
-    public static final int MAX_CV_BYTES = 10 * 1024 * 1024;
-    public static final String CV_TOO_LARGE = "The CV is too large (max 10 MB).";
+    public static final int MAX_CV_BYTES = 8 * 1024 * 1024;
+    public static final String CV_TOO_LARGE = "The CV is too large (max 8 MB).";
 
     private final AppStore store;
 

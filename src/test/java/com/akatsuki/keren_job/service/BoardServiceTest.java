@@ -53,13 +53,13 @@ class BoardServiceTest {
     }
 
     @Test
-    @DisplayName("saved CVs must be a non-empty DOCX up to 10 MB")
+    @DisplayName("saved CVs must be a non-empty DOCX up to 8 MB")
     void rejectsInvalidCvUploads() {
         assertRejected(null, VALID_DOCX, "Choose a DOCX file to upload.");
         assertRejected("cv.docx", new byte[0], "Choose a DOCX file to upload.");
         assertRejected("cv.pdf", VALID_DOCX, "Upload your CV as a .docx file.");
         assertRejected("cv.docx", new byte[BoardService.MAX_CV_BYTES + 1],
-                "The CV is too large (max 10 MB).");
+                "The CV is too large (max 8 MB).");
         assertRejected("cv.docx", "not a zip".getBytes(), "This DOCX file could not be read. Try another file.");
     }
 
