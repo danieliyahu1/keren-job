@@ -17,6 +17,7 @@ public class InMemoryAppStore implements AppStore {
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
     private final Map<String, CvFile> cvs = new ConcurrentHashMap<>();
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
+    private final Map<String, String> pauseTokens = new ConcurrentHashMap<>();
 
     @Override
     public Optional<Account> findAccountByEmail(String email) {
@@ -52,6 +53,31 @@ public class InMemoryAppStore implements AppStore {
     public void setAutoApply(String userId, boolean enabled) {
         accounts.computeIfPresent(userId,
                 (id, account) -> new Account(id, account.email(), account.passwordHash(), enabled));
+    }
+
+    @Override
+    public Optional<String> findPauseToken(String userId) {
+        return Optional.ofNullable(userId == null ? null : pauseTokens.get(userId));
+    }
+
+    @Override
+    public void savePauseToken(String userId, String token) {
+        if (userId != null && token != null) {
+            pauseTokens.putIfAbsent(userId, token);
+        }
+    }
+
+    @Override
+    public boolean pauseAutoApplyByToken(String token) {
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        Optional<String> owner = pauseTokens.entrySet().stream()
+                .filter(entry -> entry.getValue().equals(token))
+                .map(Map.Entry::getKey)
+                .findFirst();
+        owner.ifPresent(userId -> setAutoApply(userId, false));
+        return owner.isPresent();
     }
 
     @Override

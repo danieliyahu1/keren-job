@@ -967,6 +967,17 @@ main.board-main {
     text-decoration: none;
 }
 
+.pause-link {
+    margin: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.pause-link a {
+    color: var(--brand);
+    text-decoration: none;
+}
+
 @media (prefers-color-scheme: dark) {
     .status-blocked {
         background: rgba(240, 68, 56, 0.16);

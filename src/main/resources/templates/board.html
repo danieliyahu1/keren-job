@@ -48,6 +48,13 @@
     </section>
 
     <section class="panel">
+        <h2>Stop auto-apply without signing in</h2>
+        <p class="muted">If you cannot sign in, open this link to stop the hourly applications. Keep it somewhere
+            safe: it needs no password, so anyone who has it can stop auto-apply for your account.</p>
+        <p class="pause-link"><a th:href="${pauseLink}" th:text="${pauseLink}">https://kerenjob.danieliyahu.com/pause-auto-apply</a></p>
+    </section>
+
+    <section class="panel">
         <h2>Your CV</h2>
         <p class="muted" th:if="${board.cvFilename != null}" th:text="'Saved: ' + ${board.cvFilename}">Saved</p>
         <p class="muted" th:if="${board.cvFilename == null}">
