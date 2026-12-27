@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.util.function.Supplier;
+
 @Controller
 class AuthController {
 
@@ -32,17 +34,15 @@ class AuthController {
                  @RequestParam(required = false) String password,
                  HttpServletRequest request,
                  Model model) {
-        try {
-            Account account = authService.loginOrRegister(email, password);
-            HttpSession session = request.getSession(true);
-            request.changeSessionId();
-            session.setAttribute(SESSION_USER, account.id());
-            return "redirect:/board";
-        } catch (UserMessageException e) {
-            model.addAttribute("error", e.getMessage());
-            model.addAttribute("email", email == null ? "" : email);
-            return "login";
-        }
+        return submit(() -> authService.login(email, password), email, request, model);
+    }
+
+    @PostMapping("/api/auth/register")
+    String register(@RequestParam(required = false) String email,
+                    @RequestParam(required = false) String password,
+                    HttpServletRequest request,
+                    Model model) {
+        return submit(() -> authService.register(email, password), email, request, model);
     }
 
     @PostMapping("/api/auth/logout")
@@ -52,6 +52,20 @@ class AuthController {
             session.invalidate();
         }
         return "redirect:/";
+    }
+
+    private String submit(Supplier<Account> action, String email, HttpServletRequest request, Model model) {
+        try {
+            Account account = action.get();
+            HttpSession session = request.getSession(true);
+            request.changeSessionId();
+            session.setAttribute(SESSION_USER, account.id());
+            return "redirect:/board";
+        } catch (UserMessageException e) {
+            model.addAttribute("error", e.getMessage());
+            model.addAttribute("email", email == null ? "" : email);
+            return "login";
+        }
     }
 
     static String userId(HttpServletRequest request) {

@@ -19,6 +19,7 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -116,6 +117,37 @@ class BoardControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
                 .andExpect(model().attribute("error", "Upload your CV as a .docx file."));
+    }
+
+    @Test
+    @DisplayName("a multipart upload over the framework limit shows the same friendly size error")
+    void multipartTooLargeShowsError() throws Exception {
+        when(boardService.board("u1")).thenReturn(Optional.of(
+                new BoardService.Board("user@example.com", null, false, List.of())));
+        org.springframework.mock.web.MockHttpServletRequest request =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        request.getSession(true).setAttribute(AuthController.SESSION_USER, "u1");
+        org.springframework.ui.ExtendedModelMap model = new org.springframework.ui.ExtendedModelMap();
+
+        String view = new BoardController(boardService).uploadTooLarge(request, model);
+
+        assertThat(view).isEqualTo("board");
+        assertThat(model.getAttribute("error")).isEqualTo(BoardService.CV_TOO_LARGE);
+    }
+
+    @Test
+    @DisplayName("a blocked job with no title does not look like it is still running")
+    void blockedJobWithoutTitleRendersBlocked() throws Exception {
+        com.akatsuki.keren_job.domain.Job blocked = new com.akatsuki.keren_job.domain.Job(
+                "j1", "u1", "", "", "", com.akatsuki.keren_job.domain.JobStatus.BLOCKED, "No title returned",
+                java.time.Instant.now(), java.time.Instant.now());
+        when(boardService.board("u1")).thenReturn(Optional.of(
+                new BoardService.Board("user@example.com", "cv.docx", true, List.of(blocked))));
+
+        mockMvc.perform(get("/board").session(session()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Application blocked")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("No title returned")));
     }
 
     @Test

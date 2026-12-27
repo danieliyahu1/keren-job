@@ -5,9 +5,11 @@ import com.akatsuki.keren_job.service.UserMessageException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -47,6 +49,11 @@ class BoardController {
         } catch (IOException e) {
             return renderBoard(userId, model, "This DOCX file could not be read. Try another file.");
         }
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    String uploadTooLarge(HttpServletRequest request, Model model) {
+        return renderBoard(AuthController.userId(request), model, BoardService.CV_TOO_LARGE);
     }
 
     @PostMapping("/api/board/auto-apply")

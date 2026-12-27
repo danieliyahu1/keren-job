@@ -27,7 +27,7 @@
 <main class="board-main">
     <section class="panel">
         <h2>Sign in to auto-apply</h2>
-        <p class="muted">New here? Enter an email and a password of at least 8 characters to create your account.</p>
+        <p class="muted">Sign in to your account, or create one with an email and a password of at least 8 characters.</p>
         <p class="form-error" th:if="${error}" th:text="${error}">Error</p>
         <form method="post" th:action="@{/api/auth/login}" class="stack">
             <label for="email">Email
@@ -38,7 +38,10 @@
                 <input id="password" type="password" name="password" required minlength="8"
                        autocomplete="current-password">
             </label>
-            <button type="submit">Continue</button>
+            <div class="button-row">
+                <button type="submit">Sign in</button>
+                <button type="submit" class="secondary" th:formaction="@{/api/auth/register}">Create account</button>
+            </div>
         </form>
     </section>
     <p class="page-footer"><a th:href="@{/}">Back to job search</a></p>

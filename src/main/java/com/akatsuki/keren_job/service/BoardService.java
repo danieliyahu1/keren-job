@@ -15,6 +15,7 @@ import java.util.Optional;
 public class BoardService {
 
     public static final int MAX_CV_BYTES = 10 * 1024 * 1024;
+    public static final String CV_TOO_LARGE = "The CV is too large (max 10 MB).";
 
     private final AppStore store;
 
@@ -75,7 +76,7 @@ public class BoardService {
 
     private static void requireAllowedSize(byte[] content) {
         if (content.length > MAX_CV_BYTES) {
-            throw new UserMessageException("The CV is too large (max 10 MB).");
+            throw new UserMessageException(CV_TOO_LARGE);
         }
     }
 

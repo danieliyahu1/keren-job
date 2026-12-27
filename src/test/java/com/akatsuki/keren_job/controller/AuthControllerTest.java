@@ -54,7 +54,8 @@ class AuthControllerTest {
     void loginPage() throws Exception {
         mockMvc.perform(get("/login"))
                 .andExpect(status().isOk())
-                .andExpect(view().name("login"));
+                .andExpect(view().name("login"))
+                .andExpect(model().attributeDoesNotExist("error"));
 
         MockHttpSession signedIn = new MockHttpSession();
         signedIn.setAttribute(AuthController.SESSION_USER, "u1");
@@ -63,9 +64,9 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("a successful login stores the account id in the session and goes to the board")
-    void successfulLoginRedirectsToBoard() throws Exception {
-        when(authService.loginOrRegister("a@b.c", "password123"))
+    @DisplayName("signing in stores the account id in the session and goes to the board")
+    void loginRedirectsToBoard() throws Exception {
+        when(authService.login("a@b.c", "password123"))
                 .thenReturn(new Account("u1", "a@b.c", "hash", false));
         MockHttpSession session = new MockHttpSession();
 
@@ -74,13 +75,28 @@ class AuthControllerTest {
                 .andExpect(redirectedUrl("/board"));
 
         assertThat(session.getAttribute(AuthController.SESSION_USER)).isEqualTo("u1");
-        verify(authService).loginOrRegister("a@b.c", "password123");
+        verify(authService).login("a@b.c", "password123");
     }
 
     @Test
-    @DisplayName("a failed login re-renders the page with the error and keeps the email")
+    @DisplayName("creating an account signs the new user in and goes to the board")
+    void registerRedirectsToBoard() throws Exception {
+        when(authService.register("new@b.c", "password123"))
+                .thenReturn(new Account("u2", "new@b.c", "hash", false));
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(post("/api/auth/register").session(session)
+                        .param("email", "new@b.c").param("password", "password123"))
+                .andExpect(redirectedUrl("/board"));
+
+        assertThat(session.getAttribute(AuthController.SESSION_USER)).isEqualTo("u2");
+        verify(authService).register("new@b.c", "password123");
+    }
+
+    @Test
+    @DisplayName("a failed sign-in re-renders the page with the error and keeps the email")
     void failedLoginShowsError() throws Exception {
-        when(authService.loginOrRegister("a@b.c", "bad"))
+        when(authService.login("a@b.c", "bad"))
                 .thenThrow(new UserMessageException("Wrong email or password."));
 
         mockMvc.perform(post("/api/auth/login").param("email", "a@b.c").param("password", "bad"))

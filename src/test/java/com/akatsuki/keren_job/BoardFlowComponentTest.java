@@ -38,7 +38,7 @@ class BoardFlowComponentTest {
         String email = "user-" + UUID.randomUUID() + "@example.com";
         MockHttpSession session = new MockHttpSession();
 
-        mockMvc.perform(post("/api/auth/login").session(session)
+        mockMvc.perform(post("/api/auth/register").session(session)
                         .param("email", email).param("password", "password123"))
                 .andExpect(redirectedUrl("/board"));
 

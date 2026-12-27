@@ -21,9 +21,9 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("first login creates an account with a normalized email and a hashed password")
-    void firstLoginRegisters() {
-        Account account = authService.loginOrRegister("  User@Example.COM ", "password123");
+    @DisplayName("registration creates an account with a normalized email and a hashed password")
+    void registrationCreatesAccount() {
+        Account account = authService.register("  User@Example.COM ", "password123");
 
         assertThat(account.email()).isEqualTo("user@example.com");
         assertThat(account.autoApply()).isFalse();
@@ -32,33 +32,51 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("a returning user signs in to the same account")
-    void returningUserLogsIn() {
-        Account first = authService.loginOrRegister("user@example.com", "password123");
+    @DisplayName("registering an existing email is rejected instead of overwriting it")
+    void duplicateRegistrationIsRejected() {
+        authService.register("user@example.com", "password123");
 
-        Account second = authService.loginOrRegister("USER@example.com", "password123");
+        assertThatThrownBy(() -> authService.register("USER@example.com", "password456"))
+                .isInstanceOf(UserMessageException.class)
+                .hasMessage("An account with this email already exists. Sign in instead.");
+    }
+
+    @Test
+    @DisplayName("a returning user signs in to the same account")
+    void returningUserSignsIn() {
+        Account first = authService.register("user@example.com", "password123");
+
+        Account second = authService.login("USER@example.com", "password123");
 
         assertThat(second.id()).isEqualTo(first.id());
     }
 
     @Test
-    @DisplayName("a wrong password is rejected")
-    void wrongPasswordIsRejected() {
-        authService.loginOrRegister("user@example.com", "password123");
+    @DisplayName("a wrong password or unknown email gets the same rejection")
+    void wrongCredentialsAreRejected() {
+        authService.register("user@example.com", "password123");
 
-        assertRejected("user@example.com", "different123", "Wrong email or password.");
+        assertThatThrownBy(() -> authService.login("user@example.com", "different123"))
+                .isInstanceOf(UserMessageException.class)
+                .hasMessage("Wrong email or password.");
+        assertThatThrownBy(() -> authService.login("other@example.com", "password123"))
+                .isInstanceOf(UserMessageException.class)
+                .hasMessage("Wrong email or password.");
     }
 
     @Test
-    @DisplayName("invalid email and short password get clear messages")
+    @DisplayName("invalid email shapes and short passwords get clear messages")
     void inputValidation() {
         assertRejected("not-an-email", "password123", "Enter a valid email.");
+        assertRejected("a@b", "password123", "Enter a valid email.");
+        assertRejected("a@b.", "password123", "Enter a valid email.");
+        assertRejected("a b@c.d", "password123", "Enter a valid email.");
         assertRejected("user@example.com", "short", "Use at least 8 characters for the password.");
         assertRejected(null, null, "Enter a valid email.");
     }
 
     private void assertRejected(String email, String password, String message) {
-        assertThatThrownBy(() -> authService.loginOrRegister(email, password))
+        assertThatThrownBy(() -> authService.register(email, password))
                 .isInstanceOf(UserMessageException.class)
                 .hasMessage(message);
     }

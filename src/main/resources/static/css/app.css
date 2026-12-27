@@ -870,6 +870,22 @@ main.board-main {
     background: var(--brand-press);
 }
 
+.button-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.stack button.secondary {
+    background: var(--surface-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+}
+
+.stack button.secondary:hover {
+    background: var(--border);
+}
+
 .form-error {
     color: #b42318;
     font-size: 14px;

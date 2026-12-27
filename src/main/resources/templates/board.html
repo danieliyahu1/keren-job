@@ -54,7 +54,8 @@
             Upload your master CV (.docx). We tailor a copy for each job and never change the master.
         </p>
         <form method="post" th:action="@{/api/board/cv}" enctype="multipart/form-data" class="stack">
-            <input type="file" name="cvFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
+            <label for="cvFile">CV file (.docx)</label>
+            <input id="cvFile" type="file" name="cvFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
             <button type="submit">Upload CV</button>
         </form>
         <p class="form-error" th:if="${error}" th:text="${error}">Error</p>
@@ -72,9 +73,9 @@
                       th:text="${job.status.label}">Found</span>
                 <div class="job-body">
                     <a th:if="${!#strings.isEmpty(job.url)}" th:href="${job.url}" target="_blank" rel="noopener"
-                       th:text="${#strings.isEmpty(job.title) ? 'Finding a matching job...' : job.title}">Job title</a>
+                       th:text="${#strings.isEmpty(job.title) ? (job.status.name() == 'FOUND' ? 'Finding a matching job...' : 'Application blocked') : job.title}">Job title</a>
                     <span th:if="${#strings.isEmpty(job.url)}"
-                          th:text="${#strings.isEmpty(job.title) ? 'Finding a matching job...' : job.title}">Job title</span>
+                          th:text="${#strings.isEmpty(job.title) ? (job.status.name() == 'FOUND' ? 'Finding a matching job...' : 'Application blocked') : job.title}">Job title</span>
                     <div class="muted" th:if="${!#strings.isEmpty(job.company)}" th:text="${job.company}">Company</div>
                     <div class="job-reason" th:if="${!#strings.isEmpty(job.reason)}" th:text="${job.reason}">Reason</div>
                 </div>
