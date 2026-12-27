@@ -1,7 +1,14 @@
-<div th:fragment="pending" class="turn turn-assistant" style="animation: none"
+<div th:fragment="pending" class="turn turn-assistant" style="animation: none" data-search-pending="true"
      th:attr="hx-get=${pollUrl}"
-     hx-trigger="load delay:1s"
+     hx-trigger="every 1s"
+     hx-request='{"timeout":5000}'
+     hx-sync="this:drop"
      hx-target="this"
      hx-swap="outerHTML">
-    <div class="bubble typing">Looking for your next job&hellip;</div>
+    <div class="bubble typing">
+        <div>Looking for your next job&hellip;</div>
+        <div>Elapsed: <span class="search-clock" data-search-elapsed>0:00</span></div>
+        <div>Last status check: <span class="search-clock" data-search-checked>not yet</span></div>
+        <div role="status" data-search-status></div>
+    </div>
 </div>

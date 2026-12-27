@@ -150,7 +150,50 @@
             button.textContent = "Sending\u2026";
         });
 
+        function trackSearchWait(turn) {
+            const start = performance.now();
+            const elapsed = turn.querySelector("[data-search-elapsed]");
+            const checked = turn.querySelector("[data-search-checked]");
+            const status = turn.querySelector("[data-search-status]");
+            let checkFailed = false;
+
+            function refresh() {
+                const seconds = Math.floor((performance.now() - start) / 1000);
+                const clock = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+                const message = checkFailed ? "Couldn't check search status. Retrying…"
+                    : seconds >= 30 ? "This is taking longer than usual. You can keep waiting." : "";
+                elapsed.textContent = clock;
+                if (status.textContent !== message) {
+                    status.textContent = message;
+                }
+            }
+
+            turn.addEventListener("htmx:afterRequest", function (event) {
+                if (!turn.isConnected) {
+                    return;
+                }
+                checkFailed = event.detail.xhr.status !== 204;
+                if (!checkFailed) {
+                    checked.textContent = new Date().toLocaleTimeString();
+                }
+                refresh();
+            });
+            const timer = window.setInterval(refresh, 1000);
+            turn.addEventListener("htmx:beforeCleanupElement", function () {
+                window.clearInterval(timer);
+            }, { once: true });
+        }
+
+        document.body.addEventListener("htmx:load", function (event) {
+            if (event.target.matches("[data-search-pending]")) {
+                trackSearchWait(event.target);
+            }
+        });
+
         document.body.addEventListener("htmx:afterRequest", function (event) {
+            if (event.target.matches("[data-search-pending]")) {
+                return;
+            }
             // The value must survive until htmx reads the form; clear it once the request is out.
             if (event.detail.elt === form) {
                 textarea.value = "";

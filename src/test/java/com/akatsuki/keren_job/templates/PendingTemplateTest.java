@@ -12,11 +12,16 @@ import java.util.Map;
 class PendingTemplateTest {
 
     @Test
-    @DisplayName("the pending fragment polls its own job url and replaces itself with the result")
+    @DisplayName("the pending bubble keeps checking its job and only swaps in a terminal result")
     void rendersThePollingBubble() {
         Templates.assertContains("fragments/pending", Map.of("pollUrl", "/api/search/job-1"),
                 "hx-get=\"/api/search/job-1\"",
-                "hx-trigger=\"load delay:1s\"",
+                "hx-trigger=\"every 1s\"",
+                "hx-sync=\"this:drop\"",
+                "style=\"animation: none\"",
+                "data-search-status",
+                "Last status check:",
+                "Elapsed:",
                 "hx-target=\"this\"",
                 "hx-swap=\"outerHTML\"",
                 "Looking for your next job");

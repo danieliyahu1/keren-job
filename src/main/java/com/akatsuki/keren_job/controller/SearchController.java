@@ -7,9 +7,11 @@ import com.akatsuki.keren_job.service.JobMatches;
 import com.akatsuki.keren_job.service.OpenCodeService;
 import com.akatsuki.keren_job.service.SearchJobs;
 import com.akatsuki.keren_job.service.UserMessageException;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.MultiValueMap;
@@ -61,17 +63,17 @@ class SearchController {
     }
 
     @GetMapping("/api/search/{jobId}")
-    String poll(@PathVariable String jobId, Model model) {
-        return searchJobs.state(jobId)
-                .map(state -> render(jobId, state, model))
-                .orElseGet(() -> error(GONE_MESSAGE, model));
-    }
-
-    private String render(String jobId, SearchJobs.State state, Model model) {
-        return switch (state) {
-            case SearchJobs.State.Running running -> pending(jobId, model);
+    String poll(@PathVariable String jobId, Model model, HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return switch (searchJobs.state(jobId).orElse(null)) {
+            // A running job needs no new markup. Keep the existing bubble in place.
+            case SearchJobs.State.Running running -> {
+                response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                yield null;
+            }
             case SearchJobs.State.Done done -> render(jobId, done.outcome(), model);
             case SearchJobs.State.Failed failed -> error(failedMessage(failed.error()), model);
+            case null -> error(GONE_MESSAGE, model);
         };
     }
 
