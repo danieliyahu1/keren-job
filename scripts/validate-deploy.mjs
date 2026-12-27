@@ -99,6 +99,14 @@ expect(
   "app must receive OPENCODE_PASSWORD to authenticate against the sidecar",
 );
 expect(
+  appBlock.includes("TURSO_DATABASE_URL") && appBlock.includes("TURSO_AUTH_TOKEN"),
+  "app must receive TURSO_DATABASE_URL and TURSO_AUTH_TOKEN for saved users",
+);
+expect(
+  appBlock.includes("mountPath: /data") && opencodeBlock.includes("mountPath: /data"),
+  "app and opencode must share the /data volume for staged CVs",
+);
+expect(
   !/readinessProbe:\s*\n\s*httpGet: \{ path: \/api\/info/.test(opencodeBlock),
   "opencode probes must authenticate, so they cannot be plain httpGet",
 );
@@ -151,6 +159,8 @@ expect(externalSecret.includes("name: kerenjob-secrets"), "ExternalSecret must t
 for (const key of [
   "k3s-01-kerenjob-opencode-api-key",
   "k3s-01-kerenjob-opencode-password",
+  "k3s-01-kerenjob-turso-url",
+  "k3s-01-kerenjob-turso-token",
 ]) {
   expect(externalSecret.includes(key), `ExternalSecret must map vault entry ${key}`);
 }
@@ -167,6 +177,11 @@ expect(
   configMap.includes("http://127.0.0.1:4096"),
   "config must point the app at the loopback sidecar",
 );
+expect(
+  configMap.includes('AUTO_APPLY_ENABLED: "true"'),
+  "config must enable the hourly auto-apply worker in production",
+);
+expect(configMap.includes("CV_DIR: /data/cv"), "config must point CV_DIR at the shared volume");
 
 // --- namespace and dashboard ---------------------------------------------
 expect(namespace.includes("name: kerenjob"), "Namespace manifest must create kerenjob");

@@ -10,6 +10,7 @@ services:
       # Persist opencode state (sessions, credentials) so the container keeps
       # nothing on the host.
       - opencode-data:/home/opencode/.local/share/opencode
+      - kerenjob-data:/data
     networks:
       - kerenjob-net
 
@@ -22,6 +23,12 @@ services:
       - OPENCODE_BASE_URL=http://opencode:4096
       - OPENCODE_AUTO_START=false
       - OPENCODE_PASSWORD=${OPENCODE_PASSWORD}
+      - TURSO_DATABASE_URL=${TURSO_DATABASE_URL:-}
+      - TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN:-}
+      - AUTO_APPLY_ENABLED=${AUTO_APPLY_ENABLED:-false}
+      - CV_DIR=/data/cv
+    volumes:
+      - kerenjob-data:/data
     depends_on:
       - opencode
     networks:
@@ -33,3 +40,4 @@ networks:
 
 volumes:
   opencode-data:
+  kerenjob-data:

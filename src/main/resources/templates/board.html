@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
+    <title>Keren Job - My board</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body class="page">
+<header class="app-header">
+    <div class="app-header-inner">
+        <a class="brand-link" th:href="@{/}">
+            <span class="brand-mark" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="7" width="20" height="14" rx="2"></rect>
+                    <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+            </span>
+            <span class="brand-name">Keren Job</span>
+        </a>
+        <div class="header-right">
+            <span th:text="${board.email}">user@example.com</span>
+            <form method="post" th:action="@{/api/auth/logout}">
+                <button type="submit" class="header-button">Sign out</button>
+            </form>
+        </div>
+    </div>
+</header>
+
+<main class="board-main">
+    <section class="panel">
+        <div class="panel-row">
+            <h2>Auto-apply</h2>
+            <span class="badge" th:classappend="${board.autoApply} ? 'status-applied' : ''"
+                  th:text="${board.autoApply} ? 'On' : 'Off'">Off</span>
+        </div>
+        <p class="muted">Once an hour we find one matching job, tailor your CV to it and apply for you.</p>
+        <form method="post" th:action="@{/api/board/auto-apply}" class="stack">
+            <label class="check" for="enabled">
+                <input id="enabled" type="checkbox" name="enabled" th:checked="${board.autoApply}">
+                Auto-apply every hour
+            </label>
+            <button type="submit">Save</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <h2>Your CV</h2>
+        <p class="muted" th:if="${board.cvFilename != null}" th:text="'Saved: ' + ${board.cvFilename}">Saved</p>
+        <p class="muted" th:if="${board.cvFilename == null}">
+            Upload your master CV (.docx). We tailor a copy for each job and never change the master.
+        </p>
+        <form method="post" th:action="@{/api/board/cv}" enctype="multipart/form-data" class="stack">
+            <label for="cvFile">CV file (.docx)</label>
+            <input id="cvFile" type="file" name="cvFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required>
+            <button type="submit">Upload CV</button>
+        </form>
+        <p class="form-error" th:if="${error}" th:text="${error}">Error</p>
+    </section>
+
+    <section class="panel">
+        <h2>Your jobs</h2>
+        <p class="muted" th:if="${#lists.isEmpty(board.jobs)}">
+            No jobs yet. Turn on auto-apply with a saved CV and applications will appear here every hour.
+        </p>
+        <ul class="job-list" th:if="${!#lists.isEmpty(board.jobs)}">
+            <li th:each="job : ${board.jobs}" class="job-item">
+                <span class="badge"
+                      th:classappend="' status-' + ${#strings.toLowerCase(job.status.name())}"
+                      th:text="${job.status.label}">Found</span>
+                <div class="job-body">
+                    <a th:if="${!#strings.isEmpty(job.url)}" th:href="${job.url}" target="_blank" rel="noopener"
+                       th:text="${#strings.isEmpty(job.title) ? (job.status.name() == 'FOUND' ? 'Finding a matching job...' : 'Application blocked') : job.title}">Job title</a>
+                    <span th:if="${#strings.isEmpty(job.url)}"
+                          th:text="${#strings.isEmpty(job.title) ? (job.status.name() == 'FOUND' ? 'Finding a matching job...' : 'Application blocked') : job.title}">Job title</span>
+                    <div class="muted" th:if="${!#strings.isEmpty(job.company)}" th:text="${job.company}">Company</div>
+                    <div class="job-reason" th:if="${!#strings.isEmpty(job.reason)}" th:text="${job.reason}">Reason</div>
+                </div>
+            </li>
+        </ul>
+    </section>
+</main>
+</body>
+</html>

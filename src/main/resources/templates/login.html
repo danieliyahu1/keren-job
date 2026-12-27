@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
+    <title>Keren Job - Sign in</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body class="page">
+<header class="app-header">
+    <div class="app-header-inner">
+        <a class="brand-link" th:href="@{/}">
+            <span class="brand-mark" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="7" width="20" height="14" rx="2"></rect>
+                    <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+            </span>
+            <span class="brand-name">Keren Job</span>
+        </a>
+    </div>
+</header>
+
+<main class="board-main">
+    <section class="panel">
+        <h2>Sign in to auto-apply</h2>
+        <p class="muted">Sign in to your account, or create one with an email and a password of at least 8 characters.</p>
+        <p class="form-error" th:if="${error}" th:text="${error}">Error</p>
+        <form method="post" th:action="@{/api/auth/login}" class="stack">
+            <label for="email">Email
+                <input id="email" type="email" name="email" th:value="${email}" required
+                       autocomplete="email" placeholder="you@example.com">
+            </label>
+            <label for="password">Password
+                <input id="password" type="password" name="password" required minlength="8"
+                       autocomplete="current-password">
+            </label>
+            <div class="button-row">
+                <button type="submit">Sign in</button>
+                <button type="submit" class="secondary" th:formaction="@{/api/auth/register}">Create account</button>
+            </div>
+        </form>
+    </section>
+    <p class="page-footer"><a th:href="@{/}">Back to job search</a></p>
+</main>
+</body>
+</html>

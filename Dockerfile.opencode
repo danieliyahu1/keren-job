@@ -1,9 +1,10 @@
 # ==============================================================================
 # OpenCode — headless server
 #
-# Runs `opencode serve` on port 4096 with the HireMe job-search skill. HireMe is
-# a public JSON API, so this image carries no browser, no X libraries and no
-# Playwright — which keeps it small on a VM with no image garbage collection.
+# Runs `opencode serve` on port 4096 with the HireMe search skill and the
+# job-application skill. Playwright Chromium is baked in so the agent can open
+# an employer's application form and submit it; the sidecar still listens only
+# on 4096 inside the pod.
 # ==============================================================================
 FROM node:lts-slim
 
@@ -17,6 +18,15 @@ RUN groupadd -r -g 10002 opencode && useradd -r -u 10002 -g opencode -d /home/op
     && mkdir -p /home/opencode/.config/opencode \
     && mkdir -p /home/opencode/.local/share/opencode \
     && chown -R opencode:opencode /home/opencode
+
+# Playwright Chromium for the job-application skill. Browsers live under the
+# opencode user's home; `--with-deps` installs the shared libraries Chromium
+# needs on Debian slim. Both npx invocations resolve the current release at
+# build time; pin both together if the image ever needs reproducible builds.
+ENV PLAYWRIGHT_BROWSERS_PATH=/home/opencode/.cache/ms-playwright
+RUN npx -y playwright@latest install --with-deps chromium \
+    && npm install -g @playwright/mcp@latest \
+    && chown -R opencode:opencode /home/opencode/.cache
 
 COPY agent/opencode.json /home/opencode/.config/opencode/opencode.json
 RUN chown opencode:opencode /home/opencode/.config/opencode/opencode.json

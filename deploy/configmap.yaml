@@ -16,4 +16,9 @@ data:
   # A HireMe search is still several model calls; keep the client timeout and the
   # MVC async timeout aligned.
   OPENCODE_TIMEOUT_SECONDS: "600"
+  # Hourly auto-apply worker for signed-in users with auto-apply on.
+  AUTO_APPLY_ENABLED: "true"
+  AUTO_APPLY_CRON: "0 0 * * * *"
+  # Shared emptyDir where the app stages each user's master CV for the sidecar.
+  CV_DIR: /data/cv
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError

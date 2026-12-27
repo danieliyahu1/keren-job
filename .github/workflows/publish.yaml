@@ -204,8 +204,11 @@ jobs:
           # silently unauthenticated sidecar in the pod.
           [ "${anon}" = "401" ] || { echo "expected anonymous /api/info to be 401, got ${anon}" >&2; exit 1; }
 
-          # No browser may creep back into the image: HireMe is API only.
-          docker exec kerenjob-opencode-smoke sh -c 'test ! -e /ms-playwright'
+          # The job-application skill needs a baked Chromium, not a runtime download.
+          docker exec kerenjob-opencode-smoke sh -c 'test -n "$(find /home/opencode/.cache/ms-playwright -name chrome -type f | head -n 1)"'
+          docker exec kerenjob-opencode-smoke sh -c 'test -s /home/opencode/.config/opencode/skills/job-application/SKILL.md'
+          docker exec kerenjob-opencode-smoke sh -c 'grep -q "APPLICATION_RESULT" /home/opencode/workspace/.opencode/skills/job-application/SKILL.md'
+          docker exec kerenjob-opencode-smoke sh -c 'grep -q playwright /home/opencode/.config/opencode/opencode.json'
           # The HireMe skill must ship in the image.
           docker exec kerenjob-opencode-smoke sh -c 'test -s /home/opencode/.config/opencode/skills/hiremetech-jobs/SKILL.md'
           docker exec kerenjob-opencode-smoke sh -c 'grep -q "hiremetech.com/api/jobs/search" /home/opencode/.config/opencode/skills/hiremetech-jobs/SKILL.md'
